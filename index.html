@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CampusTime — ИИ-ассистент первокурсника</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div id="auth">
+    <div class="card" id="ac"></div>
+  </div>
+  <div id="tour-overlay" hidden>
+    <div class="card tour-card" id="tc"></div>
+  </div>
+  <div id="app" hidden>
+    <aside>
+      <div class="logo" id="logo-aside"></div>
+      <nav id="nav"></nav>
+      <div class="ft">
+        <div class="row" style="margin:0"><span class="mu">Тёмная тема</span><button class="tg" data-a="theme"
+            aria-label="Сменить тему"></button></div>
+        <div class="dm"></div>
+      </div>
+    </aside>
+    <main>
+      <div class="mtop">
+        <div class="logo" id="logo-mtop"></div>
+      </div>
+      <div id="bn" class="banner" hidden>ЛК не отвечает. Показываю сохранённую копию от 28.11, 09:12 — данные могли
+        устареть.</div>
+      <div id="view"></div>
+    </main>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+
+</html>
