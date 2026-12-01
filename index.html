@@ -12,31 +12,59 @@
 </head>
 
 <body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
   <div id="auth">
-    <div class="card" id="ac"></div>
+    <div class="card auth-card" id="ac"></div>
   </div>
+
   <div id="tour-overlay" hidden>
     <div class="card tour-card" id="tc"></div>
   </div>
+
   <div id="app" hidden>
     <aside>
       <div class="logo" id="logo-aside"></div>
       <nav id="nav"></nav>
       <div class="ft">
-        <div class="row" style="margin:0"><span class="mu">Тёмная тема</span><button class="tg" data-a="theme"
-            aria-label="Сменить тему"></button></div>
-        <div class="dm"></div>
+        <div class="row" style="margin:0">
+          <span class="mu">Тёмная тема</span>
+          <button class="tg" data-a="theme" aria-label="Сменить тему"></button>
+        </div>
       </div>
     </aside>
+
     <main>
-      <div class="mtop">
-        <div class="logo" id="logo-mtop"></div>
-      </div>
+      <header class="topbar">
+        <div class="mtop">
+          <div class="logo" id="logo-mtop"></div>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn" data-a="alerts" aria-label="Уведомления" title="Уведомления">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="dot"></span>
+          </button>
+          <button class="icon-btn" data-a="tab" data-v="me" aria-label="Профиль" title="Профиль">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
+              <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+            </svg>
+          </button>
+          <button class="ghost theme-m-btn" data-a="theme" aria-label="Сменить тему">Тема</button>
+        </div>
+      </header>
+
       <div id="bn" class="banner" hidden>ЛК не отвечает. Показываю сохранённую копию от 28.11, 09:12 — данные могли
         устареть.</div>
       <div id="view"></div>
     </main>
   </div>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
