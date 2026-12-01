@@ -13,6 +13,18 @@ CORS(app)
 api = API()
 
 
+@app.after_request
+def add_utf8_charset(response):
+    if response.mimetype in (
+        "text/html",
+        "text/css",
+        "application/javascript",
+        "image/svg+xml",
+    ) or response.mimetype.startswith("text/"):
+        response.headers["Content-Type"] = f"{response.mimetype}; charset=utf-8"
+    return response
+
+
 # Когда кто-то заходит на сайт, отдаем index.html
 @app.route("/")
 def index():
