@@ -266,25 +266,7 @@ p {
     height: 44px;
     object-fit: contain;
     flex: none;
-    color: #141419;
-}
-
-:root[data-theme="dark"] .logo svg,
-:root[data-theme="dark"] .logo img,
-:root[data-theme="dark"] .mp-logo-img {
-    color: #FFFFFF;
-}
-
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .logo svg,
-    :root:not([data-theme="light"]) .logo img,
-    :root:not([data-theme="light"]) .mp-logo-img {
-        color: #FFFFFF;
-    }
-}
-
-:root[data-theme="dark"] .logo svg {
-    color: #FFFFFF;
+    filter: none;
 }
 
 /* Авторизация + флаги по краям */

@@ -36,8 +36,31 @@ const P = {
 };
 const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
+function isDarkTheme() {
+    const t = document.documentElement.dataset.theme;
+    if (t === 'dark') return true;
+    if (t === 'light') return false;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function getLogoSvg() {
-    return `<img class="mp-logo-img" src="./logo-polytech.svg" alt="Московский Политех">`;
+    const isDark = document.documentElement.dataset.theme === 'dark'
+        || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme:dark)').matches);
+    const src = isDark ? './logo-white.svg' : './logo-black.svg';
+    return `<img class="mp-logo-img" src="${src}" alt="Московский Политех">`;
+}
+function syncLogos() {
+    if ($('#logo-aside')) $('#logo-aside').innerHTML = getLogoSvg();
+    if ($('#logo-mtop')) $('#logo-mtop').innerHTML = getLogoSvg();
+    if ($('#auth') && !$('#auth').hidden && $('#ac')) {
+        const btnText = $('#ac').querySelector('button[data-a="login"]') ? 'Войти через ЛК' : '';
+        if (btnText) {
+            $('#ac').innerHTML = `<div class="logo" style="justify-content:center; margin-bottom:24px;">${getLogoSvg()}</div>
+                <h1 style="text-align:center;">CampusTime</h1>
+                <p class="mu" style="text-align:center; margin-bottom:24px;">Расписание, дедлайны и дорога до корпусов Политеха в одном месте.</p>
+                <button class="btn" data-a="login">${btnText}</button>`;
+        }
+    }
 }
 
 /* Вкладка Профиль убрана из навигации — открывается только кнопкой справа сверху */
@@ -867,7 +890,10 @@ const A = {
     theme() {
         const r = document.documentElement, d = r.dataset.theme === 'dark' || (!r.dataset.theme && matchMedia('(prefers-color-scheme:dark)').matches);
         r.dataset.theme = d ? 'light' : 'dark';
+        $('#logo-aside').innerHTML = getLogoSvg();
+        if ($('#logo-mtop')) $('#logo-mtop').innerHTML = getLogoSvg();
     },
+
     mv(v) { const x = byId(v); x.s = fmt(mins(x.s) + 60); x.e = fmt(mins(x.e) + 60); x.st = 'm'; render(); toast('Пара перенесена') },
     cx(v) { byId(v).st = 'x'; render(); toast('Пара отменена') },
     fb(v) { const a = v.split(':'), k = S.tasks.find(t => t.id == a[0]); k.d = Math.max(1, Math.min(5, k.d + +a[1])); k.n++; render(); toast('Оценка учтена') },
@@ -981,8 +1007,7 @@ document.addEventListener('keydown', e => {
 
 function render(isTabChange = false) {
     try {
-        if ($('#logo-aside') && !$('#logo-aside').innerHTML) $('#logo-aside').innerHTML = getLogoSvg();
-        if ($('#logo-mtop') && !$('#logo-mtop').innerHTML) $('#logo-mtop').innerHTML = getLogoSvg();
+        syncLogos();
         $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
 
         const profBtn = $('#top-profile-btn');
