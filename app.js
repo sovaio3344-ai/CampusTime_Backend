@@ -39,24 +39,33 @@ const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" str
 let logoSeq = 0;
 function getLogoSvg() {
     const uid = ++logoSeq;
-    return `<svg viewBox="0 0 360 100" width="168" height="44" role="img" aria-label="Московский Политех">
-  <defs>
-    <radialGradient id="mp-grad-${uid}" cx="36%" cy="32%" r="68%">
-      <stop offset="0%" stop-color="#111111"/>
-      <stop offset="48%" stop-color="#3A3A3A"/>
-      <stop offset="80%" stop-color="#888888"/>
-      <stop offset="100%" stop-color="#C8C8C8"/>
-    </radialGradient>
-    <pattern id="mp-dots-${uid}" width="3.5" height="3.5" patternUnits="userSpaceOnUse">
-      <circle cx="1.75" cy="1.75" r="1.2" fill="url(#mp-grad-${uid})"/>
-    </pattern>
-  </defs>
-  <g>
-    <path fill-rule="evenodd" d="M50,4A46,46,0,1,0,96,50,46,46,0,0,0,50,4Zm0,23A23,23,0,1,1,27,50,23,23,0,0,1,50,27Z" fill="url(#mp-dots-${uid})"/>
-    <circle cx="81" cy="50" r="13" fill="#1D1D1B"/>
-    <text x="112" y="46" font-family="Onest, Arial, sans-serif" font-weight="900" font-size="30" fill="#1D1D1B" letter-spacing="0.8">МОСКОВСКИЙ</text>
-    <text x="112" y="80" font-family="Onest, Arial, sans-serif" font-weight="900" font-size="30" fill="#1D1D1B" letter-spacing="0.8">ПОЛИТЕХ</text>
+    const totalDots = 44;
+    const cx = 50, cy = 50, r = 34.5;
+    const dots = Array.from({ length: totalDots }, (_, i) => {
+        // Идём по часовой стрелке от верхней точки (-90 deg), оставляя разрыв под крупную точку
+        const angleDeg = -90 + (i / totalDots) * 338;
+        const rad = (angleDeg * Math.PI) / 180;
+        const x = cx + r * Math.cos(rad);
+        const y = cy + r * Math.sin(rad);
+        // След плавно нарастает от хвоста к голове движения
+        const progress = i / (totalDots - 1);
+        const dotR = 1.15 + Math.pow(progress, 1.35) * 3.05;
+        const opacity = (0.14 + Math.pow(progress, 1.25) * 0.86).toFixed(2);
+        return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${dotR.toFixed(2)}" fill="currentColor" opacity="${opacity}"/>`;
+    }).join('');
+
+    // Ведущая точка на орбите
+    const headRad = ((-90 + 352) * Math.PI) / 180;
+    const hx = cx + r * Math.cos(headRad);
+    const hy = cy + r * Math.sin(headRad);
+
+    return `<svg viewBox="0 0 360 100" width="168" height="44" role="img" aria-label="Московский Политех" style="color:#141419;">
+  <g id="mp-mark-${uid}">
+    ${dots}
+    <circle cx="${hx.toFixed(2)}" cy="${hy.toFixed(2)}" r="6.4" fill="currentColor"/>
   </g>
+  <text x="108" y="45" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="900" font-size="29" fill="currentColor" letter-spacing="0.6">МОСКОВСКИЙ</text>
+  <text x="108" y="79" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="900" font-size="29" fill="currentColor" letter-spacing="0.6">ПОЛИТЕХ</text>
 </svg>`;
 }
 

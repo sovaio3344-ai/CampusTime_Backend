@@ -266,12 +266,12 @@ p {
 
 @media (prefers-color-scheme:dark) {
     :root:not([data-theme="light"]) .logo svg {
-        filter: invert(1) brightness(1.08);
+        color: #FFFFFF;
     }
 }
 
 :root[data-theme="dark"] .logo svg {
-    filter: invert(1) brightness(1.08);
+    color: #FFFFFF;
 }
 
 /* Авторизация + флаги по краям */
