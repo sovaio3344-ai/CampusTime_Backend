@@ -37,7 +37,7 @@ const P = {
 const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
 function getLogoSvg() {
-    return `<img class="mp-logo-img" src="logo-polytech.svg" alt="Московский Политех">`;
+    return `<img class="mp-logo-img" src="./logo-polytech.svg" alt="Московский Политех">`;
 }
 
 /* Вкладка Профиль убрана из навигации — открывается только кнопкой справа сверху */
