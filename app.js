@@ -39,33 +39,25 @@ const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" str
 let logoSeq = 0;
 function getLogoSvg() {
     const uid = ++logoSeq;
-    const totalDots = 44;
-    const cx = 50, cy = 50, r = 34.5;
-    const dots = Array.from({ length: totalDots }, (_, i) => {
-        // Идём по часовой стрелке от верхней точки (-90 deg), оставляя разрыв под крупную точку
-        const angleDeg = -90 + (i / totalDots) * 338;
-        const rad = (angleDeg * Math.PI) / 180;
-        const x = cx + r * Math.cos(rad);
-        const y = cy + r * Math.sin(rad);
-        // След плавно нарастает от хвоста к голове движения
-        const progress = i / (totalDots - 1);
-        const dotR = 1.15 + Math.pow(progress, 1.35) * 3.05;
-        const opacity = (0.14 + Math.pow(progress, 1.25) * 0.86).toFixed(2);
-        return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${dotR.toFixed(2)}" fill="currentColor" opacity="${opacity}"/>`;
-    }).join('');
-
-    // Ведущая точка на орбите
-    const headRad = ((-90 + 352) * Math.PI) / 180;
-    const hx = cx + r * Math.cos(headRad);
-    const hy = cy + r * Math.sin(headRad);
-
-    return `<svg viewBox="0 0 360 100" width="168" height="44" role="img" aria-label="Московский Политех" style="color:#141419;">
-  <g id="mp-mark-${uid}">
-    ${dots}
-    <circle cx="${hx.toFixed(2)}" cy="${hy.toFixed(2)}" r="6.4" fill="currentColor"/>
+    return `<svg class="mp-logo-svg" viewBox="0 0 360 100" width="174" height="46" role="img" aria-label="Московский Политех">
+  <defs>
+    <linearGradient id="mp-ring-grad-${uid}" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="currentColor" stop-opacity="0.95"/>
+      <stop offset="52%" stop-color="currentColor" stop-opacity="0.45"/>
+      <stop offset="82%" stop-color="currentColor" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="currentColor" stop-opacity="0.85"/>
+    </linearGradient>
+    <mask id="mp-ring-cut-${uid}">
+      <rect width="100" height="100" fill="#FFFFFF"/>
+      <circle cx="81" cy="50" r="15.5" fill="#000000"/>
+    </mask>
+  </defs>
+  <g mask="url(#mp-ring-cut-${uid})">
+    <circle cx="48" cy="50" r="32" fill="none" stroke="url(#mp-ring-grad-${uid})" stroke-width="19"/>
   </g>
-  <text x="108" y="45" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="900" font-size="29" fill="currentColor" letter-spacing="0.6">МОСКОВСКИЙ</text>
-  <text x="108" y="79" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="900" font-size="29" fill="currentColor" letter-spacing="0.6">ПОЛИТЕХ</text>
+  <circle cx="81" cy="50" r="12.5" fill="currentColor"/>
+  <text x="108" y="45" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="800" font-size="28" fill="currentColor" letter-spacing="-0.3">московский</text>
+  <text x="108" y="79" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="800" font-size="28" fill="currentColor" letter-spacing="-0.3">политех</text>
 </svg>`;
 }
 

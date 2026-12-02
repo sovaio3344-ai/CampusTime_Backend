@@ -257,15 +257,25 @@ p {
     flex-shrink: 0;
 }
 
-.logo svg {
+.logo svg,
+.mp-logo-svg {
     display: block;
-    width: 168px;
-    height: 44px;
+    width: 174px;
+    height: 46px;
     flex: none;
+    color: #141419;
+    filter: none !important;
 }
 
-@media (prefers-color-scheme:dark) {
-    :root:not([data-theme="light"]) .logo svg {
+:root[data-theme="dark"] .logo svg,
+:root[data-theme="dark"] .mp-logo-svg {
+    color: #FFFFFF;
+}
+
+@media (prefers-color-scheme: dark) {
+
+    :root:not([data-theme="light"]) .logo svg,
+    :root:not([data-theme="light"]) .mp-logo-svg {
         color: #FFFFFF;
     }
 }
