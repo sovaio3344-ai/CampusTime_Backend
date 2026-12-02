@@ -6,11 +6,11 @@
     --mu: #676778;
     --ln: #E2E2EC;
     --rd: #EC2550;
-    --rd-light: rgba(236, 37, 80, 0.11);
+    --rd-light: rgba(236, 37, 80, 0.12);
     --pur: #9164C9;
-    --pur-light: rgba(145, 100, 201, 0.13);
+    --pur-light: rgba(145, 100, 201, 0.14);
     --blue: #2C5BBA;
-    --blue-light: rgba(44, 91, 186, 0.12);
+    --blue-light: rgba(44, 91, 186, 0.13);
     --ok: #16A34A;
     --dk: #141419;
     --dt: #FFFFFF;
@@ -65,10 +65,7 @@
 *::before,
 *::after {
     box-sizing: inherit;
-}
-
-html {
-    scroll-padding-top: env(safe-area-inset-top, 0px);
+    min-width: 0;
 }
 
 body {
@@ -79,30 +76,40 @@ body {
     transition: background-color 0.25s ease, color 0.25s ease;
     position: relative;
     overflow-x: hidden;
+    min-height: 100vh;
 }
 
-/* Тонкий живой фон в стиле паттерна Политеха */
+/* Живой фон всего приложения с паттерном и фрагментами логотипа Политеха по краям */
 .ambient-bg {
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: 0;
     background-image:
-        radial-gradient(circle at 12% 18%, rgba(236, 37, 80, 0.07), transparent 36%),
-        radial-gradient(circle at 88% 82%, rgba(44, 91, 186, 0.07), transparent 38%),
+        radial-gradient(circle at 10% 15%, rgba(236, 37, 80, 0.07), transparent 36%),
+        radial-gradient(circle at 90% 85%, rgba(44, 91, 186, 0.07), transparent 38%),
         radial-gradient(var(--dot-c) 1.15px, transparent 1.15px);
     background-size: 100% 100%, 100% 100%, 14px 14px;
-    animation: ambientShift 18s ease-in-out infinite alternate;
 }
 
-@keyframes ambientShift {
-    0% {
-        background-position: 0% 0%, 100% 100%, 0 0;
-    }
+.bg-brand-left,
+.bg-brand-right {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 280px;
+    height: 460px;
+    color: var(--tx);
+    pointer-events: none;
+    z-index: 0;
+}
 
-    100% {
-        background-position: 4% 6%, 96% 94%, 7px 7px;
-    }
+.bg-brand-left {
+    left: -95px;
+}
+
+.bg-brand-right {
+    right: -95px;
 }
 
 button {
@@ -128,12 +135,14 @@ h1 {
     line-height: 1.15;
     margin: 0 0 6px;
     letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
 }
 
 h2 {
     font-size: 17px;
     margin: 0;
     letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
 }
 
 p {
@@ -199,6 +208,7 @@ p {
     padding: 9px 16px;
     font-size: 14px;
     border-radius: 12px;
+    white-space: nowrap;
 }
 
 .ghost {
@@ -229,7 +239,8 @@ p {
     font-weight: 500;
     padding: 0;
     color: var(--mu);
-    transition: color 0.15s ease, transform 0.15s ease;
+    transition: color 0.15s ease;
+    white-space: nowrap;
 }
 
 .link:hover {
@@ -263,7 +274,7 @@ p {
     filter: invert(1) brightness(1.08);
 }
 
-/* Авторизация */
+/* Авторизация + флаги по краям */
 #auth {
     position: relative;
     z-index: 1;
@@ -271,16 +282,57 @@ p {
     display: grid;
     place-items: center;
     padding: 24px;
+    overflow: hidden;
+}
+
+.auth-flags {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    color: var(--tx);
+}
+
+.flag-left,
+.flag-right {
+    position: fixed;
+    bottom: -18px;
+    width: 240px;
+    height: 580px;
+    animation: flagSway 7s ease-in-out infinite alternate;
+}
+
+.flag-left {
+    left: -24px;
+    transform-origin: bottom left;
+}
+
+.flag-right {
+    right: -24px;
+    transform-origin: bottom right;
+    animation-delay: -3.5s;
+}
+
+@keyframes flagSway {
+    0% {
+        transform: rotate(-1.5deg);
+    }
+
+    100% {
+        transform: rotate(2deg);
+    }
 }
 
 .auth-card {
-    max-width: 400px;
+    position: relative;
+    z-index: 2;
+    max-width: 420px;
     width: 100%;
     padding: 32px;
     animation: cardEnter 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* Тур по сайту */
+/* Плашка онбординга: плавная анимация при смене шага без дёрганья фона */
 #tour-overlay {
     position: fixed;
     inset: 0;
@@ -288,8 +340,9 @@ p {
     display: grid;
     place-items: center;
     padding: 20px;
-    background: rgba(8, 8, 12, 0.78);
-    animation: fadeIn 0.2s ease;
+    background: rgba(8, 8, 12, 0.72);
+    backdrop-filter: blur(8px);
+    animation: fadeIn 0.22s ease;
 }
 
 .tour-card {
@@ -298,13 +351,30 @@ p {
     padding: 0;
     border: 1px solid var(--ln);
     border-radius: 28px;
-    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.52);
     position: relative;
-    animation: popUp 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
     overflow: hidden;
     background: var(--sf);
     display: flex;
     flex-direction: column;
+}
+
+.tour-slide {
+    display: flex;
+    flex-direction: column;
+    animation: slideSmooth 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes slideSmooth {
+    0% {
+        opacity: 0;
+        transform: translateX(18px) scale(0.985);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
 }
 
 .tour-content {
@@ -329,11 +399,11 @@ p {
 
 .tour-dots i {
     display: block;
-    width: 18px;
+    width: 16px;
     height: 4px;
     border-radius: 4px;
     background: var(--ln);
-    transition: background 0.22s ease, width 0.22s ease;
+    transition: background 0.28s ease, width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tour-dots i.on {
@@ -368,7 +438,7 @@ p {
 
 .tour-illustration {
     background: linear-gradient(180deg, var(--s2) 0%, var(--bg) 100%);
-    height: 205px;
+    height: 195px;
     position: relative;
     overflow: hidden;
     display: flex;
@@ -385,6 +455,69 @@ p {
     display: block;
 }
 
+/* Центральная модалка уведомлений */
+#notif-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(8, 8, 12, 0.68);
+    backdrop-filter: blur(6px);
+    animation: fadeIn 0.2s ease;
+}
+
+.notif-card {
+    max-width: 500px;
+    width: 100%;
+    padding: 24px;
+    border-radius: 26px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+    animation: popUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.notif-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    margin: 16px 0;
+    padding-right: 2px;
+}
+
+.notif-item {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--s2);
+    border: 1px solid var(--ln);
+    border-left: 4px solid var(--pur);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.notif-item.lab {
+    border-left-color: var(--rd);
+}
+
+.notif-item.unread {
+    background: var(--sf);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+}
+
+.notif-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--mu);
+}
+
 @keyframes fadeIn {
     from {
         opacity: 0;
@@ -398,7 +531,7 @@ p {
 @keyframes popUp {
     from {
         opacity: 0;
-        transform: translateY(16px) scale(0.97);
+        transform: translateY(14px) scale(0.97);
     }
 
     to {
@@ -407,20 +540,19 @@ p {
     }
 }
 
-/* Основной контейнер */
+/* Растянутое на весь экран приложение */
 #app {
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
-    max-width: 1200px;
-    margin: 24px auto;
-    background: var(--sf);
-    border-radius: 30px;
-    border: 1px solid var(--ln);
-    min-height: calc(100vh - 48px);
-    overflow: hidden;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.08);
+    grid-template-columns: 248px minmax(0, 1fr);
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    background: transparent;
+    border-radius: 0;
+    border: 0;
+    min-height: 100vh;
 }
 
 aside {
@@ -429,7 +561,11 @@ aside {
     flex-direction: column;
     gap: 8px;
     border-right: 1px solid var(--ln);
-    background: var(--sf);
+    background: color-mix(in srgb, var(--sf) 92%, transparent);
+    backdrop-filter: blur(12px);
+    position: sticky;
+    top: 0;
+    height: 100vh;
 }
 
 aside .logo {
@@ -456,6 +592,7 @@ nav button {
     position: relative;
     transition: all 0.18s ease;
     color: var(--mu);
+    white-space: nowrap;
 }
 
 nav button:hover {
@@ -563,12 +700,13 @@ nav .s {
 }
 
 main {
-    padding: 24px 32px 32px;
+    padding: 24px 36px 40px;
     min-width: 0;
-    background: var(--bg);
+    width: 100%;
+    max-width: 1480px;
+    margin: 0 auto;
 }
 
-/* Верхняя панель: на десктопе уведомления и профиль справа вверху, на мобиле — логотип слева + кнопки справа */
 .topbar {
     display: flex;
     align-items: center;
@@ -600,6 +738,7 @@ main {
     place-items: center;
     position: relative;
     padding: 0;
+    flex: none;
     transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
@@ -607,6 +746,12 @@ main {
     transform: translateY(-1px);
     border-color: var(--rd);
     background: var(--s2);
+}
+
+.icon-btn.active-profile {
+    border-color: var(--rd);
+    background: var(--rd-light);
+    color: var(--rd);
 }
 
 .icon-btn .dot {
@@ -634,10 +779,29 @@ main {
     font-weight: 500;
 }
 
-/* 3 виджета на главной в цветах брендбука Политеха (#EC2550, #2C5BBA, #9164C9) */
+/* Временная плашка приветствия на главной */
+.welcome-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 14px;
+    background: var(--pur-light);
+    border: 1px solid rgba(145, 100, 201, 0.28);
+    color: var(--tx);
+    font-size: 13px;
+    margin-bottom: 14px;
+    animation: popUp 0.28s ease;
+}
+
+.welcome-chip b {
+    color: var(--pur);
+}
+
+/* 3 виджета на главной */
 .stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
     margin: 22px 0;
 }
@@ -687,7 +851,7 @@ main {
 
 .stat b {
     display: block;
-    font-size: 28px;
+    font-size: 26px;
     line-height: 1.1;
     font-weight: 800;
     margin-bottom: 3px;
@@ -701,7 +865,7 @@ main {
 
 .cols {
     display: grid;
-    grid-template-columns: 1.5fr 1fr;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
     gap: 20px;
 }
 
@@ -711,80 +875,137 @@ main {
     align-content: start;
 }
 
-/* Недели и дни в календаре */
-.weeks {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
+/* Вознаграждения */
+.rewards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 14px;
 }
 
-.weeks button {
+.reward-item {
+    background: var(--s2);
     border: 1px solid var(--ln);
-    background: var(--sf);
-    border-radius: 11px;
-    padding: 6px 12px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--mu);
-    transition: all 0.16s ease;
+    border-radius: 16px;
+    padding: 14px;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
-.weeks button:hover {
-    color: var(--tx);
-    border-color: var(--mu);
-}
-
-.weeks button.on {
-    background: var(--pur-light);
+.reward-item:hover {
+    transform: translateY(-2px);
     border-color: var(--pur);
-    color: var(--pur);
-}
-
-.days {
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    padding-bottom: 6px;
-    margin: 6px 0 18px;
-    scrollbar-width: none;
-}
-
-.days button {
-    flex: none;
-    border: 1px solid var(--ln);
     background: var(--sf);
+}
+
+.reward-badge {
+    font-size: 18px;
+    line-height: 1;
+}
+
+.reward-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--tx);
+}
+
+.reward-sub {
+    font-size: 11px;
+    color: var(--mu);
+    line-height: 1.3;
+}
+
+/* Календарь в стиле референса: сетка месяца + таймлайн выбранного дня */
+.cal-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.cal-month-pill {
+    background: var(--pur-light);
+    color: var(--pur);
+    border: 1px solid rgba(145, 100, 201, 0.28);
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--mu);
+    margin-bottom: 8px;
+}
+
+.cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+}
+
+.cal-cell {
+    aspect-ratio: 1 / 1;
+    max-height: 48px;
+    width: 100%;
     border-radius: 14px;
-    padding: 10px 15px;
+    border: 1px solid transparent;
+    background: var(--s2);
+    color: var(--tx);
     font-weight: 600;
-    transition: all 0.18s ease;
+    font-size: 13px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
+    justify-content: center;
+    position: relative;
+    transition: all 0.16s ease;
 }
 
-.days button small {
-    font-size: 10px;
-    color: var(--mu);
-    font-weight: 500;
-    text-transform: uppercase;
-}
-
-.days button:hover {
-    border-color: var(--mu);
-    transform: translateY(-2px);
-}
-
-.days .on {
-    background: var(--rd);
+.cal-cell:hover {
     border-color: var(--rd);
-    color: #fff;
-    box-shadow: 0 6px 16px rgba(236, 37, 80, 0.3);
+    transform: translateY(-1px);
 }
 
-.days .on small {
-    color: rgba(255, 255, 255, 0.85);
+.cal-cell.muted {
+    opacity: 0.35;
+}
+
+.cal-cell.has-ev::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--pur);
+    margin-top: 2px;
+}
+
+.cal-cell.on {
+    background: var(--rd);
+    color: #fff;
+    border-color: var(--rd);
+    box-shadow: 0 6px 16px rgba(236, 37, 80, 0.32);
+}
+
+.cal-cell.on::after {
+    background: #fff;
 }
 
 /* Полоса подготовки, дороги и первой пары */
@@ -793,7 +1014,7 @@ main {
     height: 30px;
     border-radius: 10px;
     overflow: hidden;
-    margin: 16px 0 10px;
+    margin: 14px 0 8px;
     font-size: 12px;
     font-weight: 600;
     gap: 6px;
@@ -829,11 +1050,11 @@ ul {
     padding: 0;
 }
 
-/* Карточки событий: при наведении текст едет вправо, красная полоса слева расширяется */
+/* Карточки событий */
 .ev {
     display: flex;
     gap: 16px;
-    padding: 16px 18px;
+    padding: 15px 18px;
     border-radius: 16px;
     background: var(--sf);
     border: 1px solid var(--ln);
@@ -881,10 +1102,12 @@ ul {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
 }
 
 .ev .b b {
     font-size: 15px;
+    overflow-wrap: anywhere;
 }
 
 .bd {
@@ -896,6 +1119,7 @@ ul {
     color: var(--mu);
     display: inline-block;
     align-self: flex-start;
+    white-space: nowrap;
 }
 
 .bd.w {
@@ -995,7 +1219,7 @@ ul {
     margin: 12px 0;
 }
 
-/* Профиль и живой автокомплит адреса */
+/* Профиль в стиле референса: сквиркл с белой рамкой и плюсиком снизу */
 .me {
     display: flex;
     flex-direction: column;
@@ -1004,25 +1228,64 @@ ul {
     margin-bottom: 24px;
 }
 
-.av {
-    width: 80px;
-    height: 80px;
-    border-radius: 50%;
-    background: var(--pur-light);
-    color: var(--pur);
+.av-wrap {
+    position: relative;
+    width: 92px;
+    height: 92px;
+    margin-bottom: 12px;
+}
+
+.av-squircle {
+    width: 92px;
+    height: 92px;
+    border-radius: 28px;
+    background: linear-gradient(135deg, var(--rd) 0%, var(--pur) 100%);
+    color: #fff;
     display: grid;
     place-items: center;
+    font-weight: 800;
+    font-size: 26px;
+    border: 3px solid #fff;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+    overflow: hidden;
+}
+
+.av-squircle img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.av-plus {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: var(--rd);
+    color: #fff;
+    border: 2.5px solid var(--sf);
+    display: grid;
+    place-items: center;
+    font-size: 18px;
     font-weight: 700;
-    font-size: 24px;
-    margin-bottom: 10px;
-    border: 2px solid rgba(145, 100, 201, 0.35);
+    line-height: 1;
+    padding: 0;
+    box-shadow: 0 6px 14px rgba(236, 37, 80, 0.4);
+    transition: transform 0.16s ease;
+}
+
+.av-plus:hover {
+    transform: scale(1.08);
 }
 
 .me-r {
     display: flex;
     gap: 14px;
     align-items: center;
-    padding: 16px;
+    padding: 15px 16px;
     border-radius: 16px;
     background: var(--sf);
     border: 1px solid var(--ln);
@@ -1034,8 +1297,8 @@ ul {
 }
 
 .me-r .ico {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     border-radius: 12px;
     background: var(--s2);
     display: grid;
@@ -1047,11 +1310,13 @@ ul {
 .me-r div {
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 
 .me-r span.mu {
     font-size: 13px;
     margin-top: 2px;
+    overflow-wrap: anywhere;
 }
 
 .addr-box {
@@ -1151,10 +1416,10 @@ textarea:focus {
     min-height: 18px;
 }
 
-/* Навигация и карточка маршрута */
+/* Навигация: без вонючей плашки снизу */
 .nav-grid {
     display: grid;
-    grid-template-columns: 1.5fr 1fr;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
     gap: 20px;
     align-items: start;
 }
@@ -1165,7 +1430,7 @@ textarea:focus {
     overflow: hidden;
     border: 1px solid var(--ln);
     background: var(--s2);
-    height: 350px;
+    height: 380px;
 }
 
 .ymap-wrap iframe {
@@ -1185,53 +1450,6 @@ textarea:focus {
     }
 }
 
-.route-visual {
-    margin-top: 14px;
-    border-radius: 20px;
-    background: linear-gradient(135deg, rgba(236, 37, 80, 0.14) 0%, var(--s2) 100%);
-    border: 1px solid var(--ln);
-    padding: 16px;
-}
-
-.route-visual-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-}
-
-.route-pill {
-    background: var(--sf);
-    border: 1px solid var(--ln);
-    border-radius: 18px;
-    padding: 12px 18px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-    text-align: center;
-    min-width: 135px;
-}
-
-.route-pill b {
-    display: block;
-    font-size: 24px;
-    font-weight: 800;
-    color: var(--tx);
-    line-height: 1.1;
-}
-
-.route-pill span {
-    font-size: 12px;
-    color: var(--mu);
-    font-weight: 500;
-}
-
-.route-card {
-    background: var(--s2);
-    border-radius: 16px;
-    padding: 18px;
-    margin-top: 14px;
-}
-
 .route-summary {
     margin-top: 16px;
     padding: 16px;
@@ -1241,25 +1459,26 @@ textarea:focus {
     font-size: 14px;
 }
 
-/* Тайм-менеджмент: ровный круг без наложения текста + аккуратный график */
+/* Новый красивый плавный график в тайм-менеджменте */
 .tm {
-    display: flex;
-    gap: 24px;
+    display: grid;
+    grid-template-columns: 142px minmax(0, 1fr);
+    gap: 22px;
     align-items: center;
-    flex-wrap: wrap;
     margin-top: 16px;
 }
 
 .ring {
     position: relative;
-    width: 128px;
-    height: 128px;
+    width: 132px;
+    height: 132px;
     flex: none;
+    margin: 0 auto;
 }
 
 .ring svg {
-    width: 128px;
-    height: 128px;
+    width: 132px;
+    height: 132px;
     display: block;
 }
 
@@ -1276,7 +1495,7 @@ textarea:focus {
 }
 
 .ring-label b {
-    font-size: 24px;
+    font-size: 25px;
     line-height: 1.05;
     font-weight: 800;
     color: var(--tx);
@@ -1290,43 +1509,48 @@ textarea:focus {
     margin-top: 3px;
 }
 
-.bars {
-    display: flex;
-    gap: 10px;
-    align-items: flex-end;
-    height: 128px;
-    flex: 1;
-    min-width: 220px;
-    padding: 12px 14px 8px;
+.wave-box {
     background: var(--s2);
-    border-radius: 18px;
     border: 1px solid var(--ln);
+    border-radius: 20px;
+    padding: 14px 16px 12px;
 }
 
-.bars div {
-    flex: 1;
+.wave-head {
     display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
     align-items: center;
-    height: 100%;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--mu);
+}
+
+.wave-head b {
+    color: var(--tx);
+    font-size: 13px;
+}
+
+.wave-svg {
+    width: 100%;
+    height: 112px;
+    display: block;
+    overflow: visible;
+}
+
+.wave-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    margin-top: 6px;
     font-size: 11px;
     font-weight: 600;
     color: var(--mu);
-    gap: 6px;
 }
 
-.bars i {
-    display: block;
-    width: 100%;
-    max-width: 26px;
-    border-radius: 7px 7px 4px 4px;
-    background: linear-gradient(180deg, var(--rd) 0%, var(--pur) 100%);
-    transition: height 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.bars .f0 i {
-    background: var(--ln);
+.wave-days span.active-d {
+    color: var(--rd);
+    font-weight: 800;
 }
 
 .note {
@@ -1371,6 +1595,7 @@ textarea:focus {
     background: var(--s2);
     font-size: 14px;
     animation: msgIn 0.22s ease both;
+    overflow-wrap: anywhere;
 }
 
 .m.u {
@@ -1408,7 +1633,7 @@ textarea:focus {
 #toast {
     position: fixed;
     left: 50%;
-    bottom: 90px;
+    bottom: 28px;
     transform: translateX(-50%) translateY(10px);
     background: var(--dk);
     color: var(--dt);
@@ -1433,7 +1658,7 @@ textarea:focus {
 @keyframes cardEnter {
     from {
         opacity: 0;
-        transform: translateY(14px) scale(0.99);
+        transform: translateY(12px) scale(0.992);
     }
 
     to {
@@ -1455,17 +1680,33 @@ textarea:focus {
 }
 
 #view.animate-tab {
-    animation: cardEnter 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: cardEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (max-width: 960px) {
+
+    .cols,
+    .nav-grid,
+    .cal-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .rewards-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 768px) {
+
+    .bg-brand-left,
+    .bg-brand-right,
+    .flag-left,
+    .flag-right {
+        display: none;
+    }
+
     #app {
         display: block;
-        margin: 0;
-        border-radius: 0;
-        border: 0;
-        min-height: 100vh;
-        box-shadow: none;
     }
 
     aside {
@@ -1473,11 +1714,14 @@ textarea:focus {
         left: 0;
         right: 0;
         bottom: 0;
+        top: auto;
+        height: auto;
         padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
         flex-direction: row;
         border-right: 0;
         border-top: 1px solid var(--ln);
         background: var(--sf);
+        backdrop-filter: none;
         z-index: 20;
         justify-content: space-around;
     }
@@ -1540,11 +1784,6 @@ textarea:focus {
         padding: 8px 11px;
     }
 
-    .cols,
-    .nav-grid {
-        grid-template-columns: 1fr;
-    }
-
     .stats {
         grid-template-columns: 1fr 1fr;
         gap: 10px;
@@ -1561,6 +1800,10 @@ textarea:focus {
         gap: 10px;
     }
 
+    .tm {
+        grid-template-columns: 1fr;
+    }
+
     .tour-content {
         padding: 20px;
     }
@@ -1572,5 +1815,9 @@ textarea:focus {
 
     .m {
         max-width: 95%;
+    }
+
+    #toast {
+        bottom: 84px;
     }
 }

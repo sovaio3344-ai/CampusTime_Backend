@@ -1,15 +1,29 @@
 const $ = s => document.querySelector(s);
 const mins = t => { const a = t.split(':'); return +a[0] * 60 + +a[1] };
 const fmt = n => { n = ((n % 1440) + 1440) % 1440; return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') };
-const T = 3, NOW = '09:20', NM = T * 1440 + mins(NOW);
+const T = 2, NOW = '09:20', NM = T * 1440 + mins(NOW); // Среда, 2 декабря 2026
 
-const WEEKS = [
-    { label: 'Нед. 1 (30 ноя — 6 дек)', offset: 0, days: [['Пн', 30, 'ноя'], ['Вт', 1, 'дек'], ['Ср', 2, 'дек'], ['Чт', 3, 'дек'], ['Пт', 4, 'дек'], ['Сб', 5, 'дек'], ['Вс', 6, 'дек']] },
-    { label: 'Нед. 2 (7 — 13 дек)', offset: 7, days: [['Пн', 7, 'дек'], ['Вт', 8, 'дек'], ['Ср', 9, 'дек'], ['Чт', 10, 'дек'], ['Пт', 11, 'дек'], ['Сб', 12, 'дек'], ['Вс', 13, 'дек']] },
-    { label: 'Нед. 3 (14 — 20 дек)', offset: 14, days: [['Пн', 14, 'дек'], ['Вт', 15, 'дек'], ['Ср', 16, 'дек'], ['Чт', 17, 'дек'], ['Пт', 18, 'дек'], ['Сб', 19, 'дек'], ['Вс', 20, 'дек']] },
-    { label: 'Нед. 4 (21 — 27 дек)', offset: 21, days: [['Пн', 21, 'дек'], ['Вт', 22, 'дек'], ['Ср', 23, 'дек'], ['Чт', 24, 'дек'], ['Пт', 25, 'дек'], ['Сб', 26, 'дек'], ['Вс', 27, 'дек']] }
+const MONTHS = [
+    {
+        name: 'Декабрь 2026',
+        prevLabel: 'Ноябрь',
+        nextLabel: 'Январь',
+        startBlank: 1, // 1 декабря 2026 — вторник (0=Пн, 1=Вт)
+        totalDays: 31,
+        weekIndex: 0
+    },
+    {
+        name: 'Январь 2027',
+        prevLabel: 'Декабрь',
+        nextLabel: 'Февраль',
+        startBlank: 4, // 1 января 2027 — пятница
+        totalDays: 31,
+        weekIndex: 1
+    }
 ];
-const DAYS = WEEKS[0].days;
+
+const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const DAYS = DAYS_SHORT.map((d, i) => [d, i + 30, 'ноя']);
 
 const P = {
     home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -46,10 +60,23 @@ function getLogoSvg() {
 </svg>`;
 }
 
-const NAV = [['home', 'Главная', 'Главная'], ['ai', 'ИИ-ассистент', 'Чат'], ['cal', 'Расписание', 'Пары'], ['tasks', 'Задания', 'Задания'], ['nav', 'Навигация', 'Карта'], ['me', 'Профиль', 'Профиль']];
+/* Вкладка Профиль убрана из навигации — открывается только кнопкой справа сверху */
+const NAV = [
+    ['home', 'Главная', 'Главная'],
+    ['ai', 'ИИ-ассистент', 'Чат'],
+    ['cal', 'Расписание', 'Пары'],
+    ['tasks', 'Задания', 'Задания'],
+    ['nav', 'Навигация', 'Карта']
+];
 const pl = (n, a) => a[n % 10 == 1 && n % 100 != 11 ? 0 : (n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2];
 
 const SAFETY_BUFFER = 5;
+
+const REWARDS = [
+    { id: 'r1', icon: '⚡', title: 'Анти-дедлайн', sub: 'Лаба в работе раньше срока', msg: 'Ачивка «Анти-дедлайн»: ты уже взялся за лабораторную до дедлайна!' },
+    { id: 'r2', icon: '🚇', title: 'Метро-снайпер', sub: 'Маршрут и запас посчитаны', msg: 'Ачивка «Метро-снайпер»: до корпуса без лишней спешки и опозданий.' },
+    { id: 'r3', icon: '🔥', title: 'Серия 4 дня', sub: 'Держишь ритм первокурсника', msg: 'Ачивка «Серия 4 дня»: стабильный темп без выгорания.' }
+];
 
 const ADDRESS_POOL = [
     { label: 'м. Бескудниково, Дмитровское ш., 82', tag: 'Метро · ~42 мин', mins: 42 },
@@ -104,11 +131,32 @@ const TRAVEL_MATRIX = {
 
 let nid = 0;
 const E = (d, s, e, t, r, k, w = 0) => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w });
+
 const S = {
-    tab: 'home', week: 0, day: T, role: 's', off: false,
-    dormId: 'd3', campusId: 'bs', geoMins: null, geoCoords: null,
-    form: false, force: 0,
-    group: '261-333', customHome: '', addrQuery: '', showSuggest: false,
+    tab: 'home',
+    monthIdx: 0,
+    selectedDayNum: 2, // 2 декабря 2026
+    role: 's',
+    off: false,
+    dormId: 'd3',
+    campusId: 'bs',
+    geoMins: null,
+    geoCoords: null,
+    form: false,
+    force: 0,
+    group: '261-333',
+    customHome: '',
+    addrQuery: '',
+    showSuggest: false,
+    showWelcomeBadge: true,
+    notifOpen: false,
+    avatarUrl: '',
+    activeGraphDay: 2,
+    notifs: [
+        { id: 1, kind: 'lab', title: 'Сдача лабораторной №3 по Программированию', text: 'Временное напоминание: срок сдачи в пятницу до 23:59.', time: 'Временное · до 04.12', unread: true },
+        { id: 2, kind: 'lab', title: 'Лабораторная №2 по Офисным приложениям', text: 'Временное напоминание: проверь оформление перед отправкой.', time: 'Временное · до 06.12', unread: true },
+        { id: 3, kind: 'staff', title: 'Староста группы 261-333', text: 'Канал готов для объявлений старосты и администратора о переносах и собраниях.', time: 'От старосты', unread: false }
+    ],
     ev: [
         E(0, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
         E(1, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
@@ -121,11 +169,7 @@ const S = {
         E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 0),
         E(1, '10:40', '12:10', 'Математический анализ', 'ауд. 305', 'pair', 1),
         E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 1),
-        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 1),
-        E(2, '09:00', '10:30', 'Офисные приложения', 'ауд. 301', 'pair', 2),
-        E(4, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 2),
-        E(1, '10:40', '12:10', 'Математический анализ', 'ауд. 305', 'pair', 3),
-        E(3, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 3)
+        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 1)
     ],
     tasks: [
         { id: 1, t: 'Лабораторная работа №3', dat: 'лабораторной №3', c: 'Программирование', dl: [4, '23:59'], d: 4, n: 37 },
@@ -178,6 +222,17 @@ function yandexMapUrls() {
     };
 }
 
+function weekdayForDate(monthIdx, dayNum) {
+    const m = MONTHS[monthIdx] || MONTHS[0];
+    return (m.startBlank + dayNum - 1) % 7;
+}
+
+function weekBucketForDate(monthIdx, dayNum) {
+    const m = MONTHS[monthIdx] || MONTHS[0];
+    const slot = m.startBlank + dayNum - 1;
+    return Math.min(1, Math.floor(slot / 7) + m.weekIndex);
+}
+
 async function loadSchedule(group) {
     if (!group) {
         toast('Введите номер группы');
@@ -200,7 +255,7 @@ async function loadSchedule(group) {
                             if (lesson.subject) {
                                 const start = lesson.time ? lesson.time.split('-')[0].trim() : '09:00';
                                 const end = lesson.time ? lesson.time.split('-')[1].trim() : '10:30';
-                                S.ev.push(E(dayIndex, start, end, lesson.subject, lesson.audience ? lesson.audience.join(', ') : '', 'pair', S.week));
+                                S.ev.push(E(dayIndex, start, end, lesson.subject, lesson.audience ? lesson.audience.join(', ') : '', 'pair', 0));
                                 count++;
                             }
                         });
@@ -221,7 +276,7 @@ async function loadSchedule(group) {
 const TOUR = [
     ['Ассистент для пробуждения', 'Считает подъём и выход с учётом дороги от общежития или домашнего адреса и запаса на проходную.', 'tab', 'home', 'Главная'],
     ['Интерактивные Яндекс.Карты', 'Выбирай общежитие или адрес дома и нужный корпус — маршрут строится сразу в навигаторе.', 'tab', 'nav', 'Навигация'],
-    ['Умный календарь', 'Расписание на несколько недель вперёд, твои события и полоса тайминга перед первой парой.', 'tab', 'cal', 'Расписание'],
+    ['Умный календарь', 'Сетка месяца, события по дням и полоса тайминга перед первой парой.', 'tab', 'cal', 'Расписание'],
     ['Ранжирование задач', 'Подсказывает, за что браться первым — по дедлайнам и реальной сложности.', 'tab', 'tasks', 'Задания']
 ];
 
@@ -268,7 +323,7 @@ function tourIllustration(i) {
           <rect x="38" y="70" width="364" height="64" rx="14" fill="var(--s2)"/>
           <rect x="52" y="82" width="5" height="40" rx="2.5" fill="var(--rd)"/>
           <text x="70" y="100" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="700">Программирование · ауд. 412</text>
-          <text x="70" y="119" fill="var(--mu)" font-family="Onest, sans-serif" font-size="12">4 недели расписания · Синхронизировано</text>
+          <text x="70" y="119" fill="var(--mu)" font-family="Onest, sans-serif" font-size="12">Сетка месяца · Синхронизировано</text>
         </svg>`;
     }
     return `<svg viewBox="0 0 440 165" fill="none">
@@ -303,7 +358,7 @@ function prio(k) {
     return { r, lbl: r >= .15 ? 'Срочно' : r >= .04 ? 'Скоро' : 'В фокусе', start: st <= NM ? 'уже пора начинать' : DAYS[Math.floor(st / 1440)][0] + ' ' + fmt(st) };
 }
 const ranked = () => S.tasks.slice().sort((a, b) => prio(b).r - prio(a).r);
-const pairs = (d, w = S.week) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.k === 'pair' && x.st !== 'x'));
+const pairs = (d, w = 0) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.k === 'pair' && x.st !== 'x'));
 
 const demo = () => `<label class="sw"><input type="checkbox" data-a="off" class="off"><span>ЛК недоступен (демо сбоя)</span></label><label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>`;
 
@@ -319,10 +374,61 @@ function wakeInfo() {
     return { p, baseWay, minsWay, res, dep, up: dep - 40 };
 }
 
+function renderWaveChart(vals, activeIdx) {
+    const w = 360, h = 104, padX = 14, padY = 14;
+    const stepX = (w - padX * 2) / (vals.length - 1);
+    const pts = vals.map((v, idx) => {
+        const x = padX + idx * stepX;
+        const y = h - padY - ((v / 100) * (h - padY * 2));
+        return { x, y, v };
+    });
+
+    let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i], p1 = pts[i + 1];
+        const cx = ((p0.x + p1.x) / 2).toFixed(1);
+        lineD += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+    const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${h} L ${pts[0].x.toFixed(1)} ${h} Z`;
+    const activePt = pts[activeIdx] || pts[2];
+
+    return `<div class="wave-box">
+      <div class="wave-head">
+        <b>Ритм недели</b>
+        <span>${DAYS_SHORT[activeIdx]}: ${activePt.v}% фокуса</span>
+      </div>
+      <svg class="wave-svg" viewBox="0 0 ${w} ${h}" fill="none">
+        <defs>
+          <linearGradient id="waveFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#EC2550" stop-opacity="0.34"/>
+            <stop offset="65%" stop-color="#9164C9" stop-opacity="0.12"/>
+            <stop offset="100%" stop-color="#9164C9" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="waveStroke" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#EC2550"/>
+            <stop offset="60%" stop-color="#9164C9"/>
+            <stop offset="100%" stop-color="#2C5BBA"/>
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="var(--ln)" stroke-width="1" stroke-dasharray="3 4"/>
+        <path d="${areaD}" fill="url(#waveFill)"/>
+        <path d="${lineD}" stroke="url(#waveStroke)" stroke-width="3" stroke-linecap="round"/>
+        ${pts.map((p, idx) => `<g style="cursor:pointer" data-a="graph-day" data-v="${idx}">
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${idx === activeIdx ? 6.5 : 4.2}" fill="${idx === activeIdx ? '#EC2550' : 'var(--sf)'}" stroke="${idx === activeIdx ? '#fff' : '#9164C9'}" stroke-width="2.5"/>
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="13" fill="transparent"/>
+        </g>`).join('')}
+      </svg>
+      <div class="wave-days">
+        ${DAYS_SHORT.map((d, idx) => `<span class="${idx === activeIdx ? 'active-d' : ''}">${d}</span>`).join('')}
+      </div>
+    </div>`;
+}
+
 const V = {
     home() {
         const td = pairs(T, 0), nx = td.find(x => x.s > NOW), first = td.find(x => x.e > NOW), top = ranked()[0], p = prio(top), gap = nx ? mins(nx.s) - mins(NOW) : 0;
         return `
+        ${S.showWelcomeBadge ? `<div class="welcome-chip"><b>Отличная работа!</b><span>Ты всё успеваешь 💜</span></div>` : ''}
         <div class="card" style="margin-bottom:20px; display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
             <div style="flex:1; min-width:200px;">
                 <label style="font-size:13px; font-weight:600; color:var(--tx); display:block; margin-bottom:6px;">Твоя группа</label>
@@ -340,7 +446,7 @@ const V = {
 
         <div class="cols">
             <div class="card">
-                <div class="row" style="margin-bottom:16px"><h2>Моё расписание</h2><button class="link" data-a="tab" data-v="cal">Все недели →</button></div>
+                <div class="row" style="margin-bottom:16px"><h2>Моё расписание</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
                 <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu">Сегодня пар нет — отличное время закрыть задачи.</li>'}</ul>
             </div>
             <div class="stack">
@@ -352,6 +458,18 @@ const V = {
                     </div>
                     <p class="mu" style="margin:12px 0 0;font-size:13px">${p.lbl}. Начни не позже: ${p.start}</p>
                 </div>
+
+                <div class="card">
+                    <div class="row"><h2>Награды и ритм</h2><span class="bd ok">3 открыто</span></div>
+                    <div class="rewards-grid">
+                        ${REWARDS.map(r => `<button type="button" class="reward-item" data-a="reward" data-v="${r.id}">
+                            <span class="reward-badge">${r.icon}</span>
+                            <span class="reward-title">${r.title}</span>
+                            <span class="reward-sub">${r.sub}</span>
+                        </button>`).join('')}
+                    </div>
+                </div>
+
                 <div class="card dark">
                     <div style="z-index:1"><h2>Нужна помощь?</h2><p>Спроси у AI-ассистента — подскажет по парам, дедлайнам и маршрутам.</p></div>
                     <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ассистента">→</button>
@@ -360,17 +478,17 @@ const V = {
         </div>`;
     },
     ai() {
-        const top = ranked()[0], p = prio(top), H = [65, 88, 55, 82, 60, 48, 76];
+        const top = ranked()[0], p = prio(top), waveVals = [68, 88, 76, 84, 62, 54, 79];
         return `<div class="card"><div class="row"><h2>Мой тайм-менеджмент</h2><button class="link" data-a="tab" data-v="tasks">Подробнее →</button></div>
  <div class="tm">
    <div class="ring">
-     <svg viewBox="0 0 128 128">
-       <circle cx="64" cy="64" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>
-       <circle cx="64" cy="64" r="52" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="235 327" transform="rotate(-90 64 64)"/>
+     <svg viewBox="0 0 132 132">
+       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
+       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="244 340" transform="rotate(-90 66 66)"/>
      </svg>
      <div class="ring-label"><b>72%</b><small>План выполнен</small></div>
    </div>
-   <div class="bars">${DAYS.map((d, i) => `<div class="${i > T ? 'f0' : ''}"><i style="height:${H[i]}%"></i><span>${d[0]}</span></div>`).join('')}</div>
+   ${renderWaveChart(waveVals, S.activeGraphDay)}
  </div>
  <div class="note"><span class="ico">${ic('tasks')}</span><div><b>Приоритет сейчас: ${top.t}</b><br><span class="mu">${p.lbl} · Срок ${dlT(top).toLowerCase()} · Начни не позже: ${p.start}</span></div></div></div>
  <div class="card" style="margin-top:16px"><div id="log">${S.msgs.map(m => m.u ? `<div class="m u">${m.t}</div>` : `<div class="m">${m.t}${m.conf !== undefined ? `<div class="src">${m.src.map(s => `<em class="bd">${s}</em>`).join('')}<em class="bd ${m.conf < 70 ? 'w' : 'ok'}">Уверенность ${m.conf}%</em></div>` : ''}${m.nd ? '<div class="src"><em class="bd w">Нет данных</em></div>' : ''}${m.act ? `<div class="src"><button class="ghost" data-a="${m.act[0]}" data-v="${m.act[1]}">${m.act[2]}</button></div>` : ''}</div>`).join('')}</div>
@@ -378,20 +496,44 @@ const V = {
  <div class="send"><input id="q" placeholder="Напиши сообщение..." aria-label="Сообщение"><button class="btn" data-a="send" aria-label="Отправить">→</button></div></div>`;
     },
     cal() {
-        const wk = WEEKS[S.week] || WEEKS[0];
-        const d = wk.days[S.day] || wk.days[0];
-        const list = sorted(S.ev.filter(x => x.d === S.day && x.w === S.week));
-        const fp = pairs(S.day, S.week)[0];
-        const first = (S.week === 0 && S.day === T) ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
+        const m = MONTHS[S.monthIdx] || MONTHS[0];
+        const wd = weekdayForDate(S.monthIdx, S.selectedDayNum);
+        const wBucket = weekBucketForDate(S.monthIdx, S.selectedDayNum);
+        const list = sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
+        const fp = pairs(wd, wBucket)[0];
+        const first = (S.monthIdx === 0 && S.selectedDayNum === 2) ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
         const res = S.off ? 20 : 10, minsWay = travelMins(), camp = getCampus();
 
-        return `<div class="row" style="margin-bottom:14px"><h1>Расписание</h1><span class="mu">${wk.label}</span></div>
- <div class="weeks">${WEEKS.map((w, idx) => `<button data-a="week" data-v="${idx}" class="${idx === S.week ? 'on' : ''}">${w.label.split(' ')[0]} ${w.label.split(' ')[1]}</button>`).join('')}</div>
- <div class="days">${wk.days.map((x, i) => `<button data-a="day" data-v="${i}" class="${i === S.day ? 'on' : ''}"><small>${x[0]}</small>${x[1]}</button>`).join('')}</div>
- <div class="card"><div class="row"><h2>${d[0]}, ${d[1]} ${d[2]}</h2><button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button></div>
- ${S.form ? `<div class="f"><label>Название<input id="f-t" placeholder="Например, тренировка"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div>` : ''}
- ${fp ? `<div class="strip" aria-label="Подготовка, дорога и первая пара"><i class="h" style="flex:40">Подготовка</i><i class="h" style="flex:${minsWay + res}">Дорога ${minsWay} мин</i><i class="p" style="flex:${mins(fp.e) - mins(fp.s)}">Пара</i></div><p class="mu" style="font-size:13px; margin-bottom:16px;">Маршрут от ${fromLabel()} до ${camp.dat} (${minsWay} мин): подъём в ${fmt(mins(fp.s) - minsWay - res - 40)}, выход в ${fmt(mins(fp.s) - minsWay - res)}</p>` : ''}
- <ul style="margin-top:8px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.week !== 0 || S.day !== T || x === first))).join('') : '<li class="mu" style="padding:12px 0; text-align:center;">В этот день пар нет.</li>'}</ul></div>`;
+        const cells = [];
+        for (let b = 0; b < m.startBlank; b++) {
+            cells.push(`<div class="cal-cell muted"></div>`);
+        }
+        for (let day = 1; day <= m.totalDays; day++) {
+            const cWd = weekdayForDate(S.monthIdx, day);
+            const cWk = weekBucketForDate(S.monthIdx, day);
+            const hasEv = S.ev.some(x => x.d === cWd && x.w === cWk && x.st !== 'x');
+            const isSel = day === S.selectedDayNum;
+            cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}</button>`);
+        }
+
+        return `<div class="row" style="margin-bottom:18px"><h1>Расписание</h1><button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button></div>
+ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="margin-top:0"><label>Название<input id="f-t" placeholder="Например, тренировка"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div></div>` : ''}
+ <div class="cal-layout">
+   <div class="card">
+     <div class="cal-head">
+       <button type="button" class="ghost" data-a="month" data-v="-1">← ${m.prevLabel}</button>
+       <span class="cal-month-pill">${m.name}</span>
+       <button type="button" class="ghost" data-a="month" data-v="1">${m.nextLabel} →</button>
+     </div>
+     <div class="cal-weekdays">${DAYS_SHORT.map(d => `<span>${d}</span>`).join('')}</div>
+     <div class="cal-grid">${cells.join('')}</div>
+   </div>
+   <div class="card">
+     <div class="row"><h2>${DAYS_SHORT[wd]}, ${S.selectedDayNum} ${m.name.split(' ')[0].toLowerCase()}</h2><span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span></div>
+     ${fp ? `<div class="strip" aria-label="Подготовка, дорога и первая пара"><i class="h" style="flex:40">Подготовка</i><i class="h" style="flex:${minsWay + res}">Дорога ${minsWay} мин</i><i class="p" style="flex:${mins(fp.e) - mins(fp.s)}">Пара</i></div><p class="mu" style="font-size:13px; margin-bottom:14px;">Маршрут от ${fromLabel()} до ${camp.dat} (${minsWay} мин): подъём в ${fmt(mins(fp.s) - minsWay - res - 40)}, выход в ${fmt(mins(fp.s) - minsWay - res)}</p>` : ''}
+     <ul style="margin-top:8px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== 0 || S.selectedDayNum !== 2 || x === first))).join('') : '<li class="mu" style="padding:18px 0; text-align:center;">В этот день событий и пар нет.</li>'}</ul>
+   </div>
+ </div>`;
     },
     tasks() {
         return `<h1>Мои задачи</h1><p class="mu">Порядок зависит от срока и сложности. Сложность уточняют оценки студентов.</p><div class="card" style="margin-top:20px">${ranked().map(k => { const p = prio(k); return `<div class="task"><div class="row"><b>${k.t}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${p.lbl}</em></div><span class="mu" style="font-size:13px; display:block; margin:4px 0">${k.c} · Срок: ${dlT(k)}</span><div class="bar"><i style="width:${k.d * 20}%"></i></div><span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5, около ${est(k)} ч работы. Напомню: ${p.start}.</span><div class="chips"><button class="ghost" data-a="fb" data-v="${k.id}:-0.5">Было легче</button><button class="ghost" data-a="fb" data-v="${k.id}:0">Как ожидал</button><button class="ghost" data-a="fb" data-v="${k.id}:0.5">Было сложнее</button></div></div>` }).join('')}</div>`;
@@ -399,8 +541,6 @@ const V = {
     nav() {
         const w = wakeInfo(), camp = getCampus(), minsWay = travelMins();
         const ymap = yandexMapUrls();
-        const arrival = new Date(Date.now() + minsWay * 60000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        const distKm = (minsWay * 0.28).toFixed(1);
 
         return `<h1>Навигация</h1><p class="mu" style="margin-bottom:20px;">Выбери общежитие или домашний адрес и корпус — маршрут обновится сразу.</p>
  <div class="nav-grid">
@@ -412,27 +552,8 @@ const V = {
      <div class="ymap-wrap">
         <iframe src="${ymap.widgetUrl}" allowfullscreen></iframe>
      </div>
-
-     <div class="route-visual">
-        <div class="route-visual-inner">
-            <svg viewBox="0 0 260 95" width="240" height="88" fill="none" style="flex:1; min-width:200px;">
-              <path d="M18 76 L72 64 L118 42 L182 32 L236 18" stroke="var(--rd)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-              <circle cx="18" cy="76" r="8" fill="var(--sf)" stroke="var(--rd)" stroke-width="4"/>
-              <path d="M236 2c-7 0-12 5.5-12 12 0 8.5 12 19 12 19s12-10.5 12-19c0-6.5-5-12-12-12z" fill="var(--rd)"/>
-              <circle cx="236" cy="14" r="4" fill="#fff"/>
-              <text x="34" y="84" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11" font-weight="600">Старт</text>
-              <text x="166" y="15" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="700">${camp.name}</text>
-            </svg>
-            <div class="route-pill">
-                <b>${minsWay} мин</b>
-                <span>⇄ ${distKm} км · до ${arrival}</span>
-            </div>
-        </div>
-     </div>
-
-     <div class="route-card">
-        <p class="mu" style="font-size:13px; margin-bottom:14px">Откуда: <b style="color:var(--tx)">${fromLabel()}</b> → <b style="color:var(--tx)">${camp.name}</b> (включая +${SAFETY_BUFFER} мин запаса).</p>
-        <a class="btn sm" href="${ymap.external}" target="_blank" rel="noopener" style="width:100%;">Построить маршрут в Яндекс.Картах ↗</a>
+     <div style="margin-top:14px;">
+        <a class="btn sm" href="${ymap.external}" target="_blank" rel="noopener" style="width:100%;">Открыть маршрут в Яндекс.Картах ↗</a>
      </div>
    </div>
 
@@ -462,7 +583,7 @@ const V = {
        <button class="ghost" data-a="tab" data-v="me">Адрес дома</button>
      </div>
      <div class="route-summary">
-       <div class="row" style="margin:0 0 10px"><span class="mu">Время в пути</span><b style="font-size:18px; color:var(--rd)">${minsWay} мин</b></div>
+       <div class="row" style="margin:0 0 10px"><span class="mu">Время в пути (+${SAFETY_BUFFER} мин запас)</span><b style="font-size:18px; color:var(--rd)">${minsWay} мин</b></div>
        ${w ? `<div class="row" style="margin:0; padding-top:10px; border-top:1px solid var(--ln)"><span class="mu" style="font-size:13px">Завтра 1-я пара в ${w.p.s}</span><span style="font-size:13px">подъём в <b>${fmt(w.up)}</b>, выход в <b>${fmt(w.dep)}</b></span></div>` : '<span class="mu">Завтра пар нет.</span>'}
      </div>
    </div>
@@ -476,14 +597,19 @@ const V = {
 
         return `<h1>Профиль</h1>
  <div class="me">
-    <div class="av">ВЛ</div>
-    <b style="font-size:20px; margin-top:6px;">Валерия Иванова</b>
+    <div class="av-wrap">
+      <div class="av-squircle">${S.avatarUrl ? `<img src="${S.avatarUrl}" alt="Аватар">` : 'ВЛ'}</div>
+      <button type="button" class="av-plus" data-a="pick-avatar" aria-label="Загрузить аватар" title="Загрузить аватар">+</button>
+      <input type="file" id="avatar-file" accept="image/*" hidden>
+    </div>
+    <b style="font-size:20px; margin-top:4px;">Валерия Иванова</b>
     <span class="mu" style="font-size:14px;">Группа ${S.group} · 1 курс</span>
  </div>
  <div class="cols">
     <div class="card">
         <div class="me-r"><span class="ico">@</span><div><b>Электронная почта</b><span class="mu">valeria@edu.mospolytech.ru</span></div></div>
         <div class="me-r"><span class="ico">${ic('me')}</span><div><b>Личный кабинет</b><span class="mu">Профиль подключён</span></div></div>
+        <div class="me-r"><span class="ico">${ic('tasks')}</span><div><b>Уведомления и староста</b><span class="mu">Напоминания о лабах и сообщения группы активны</span></div></div>
         
         <div class="me-r" style="flex-direction:column; align-items:stretch; gap:12px;">
             <div style="display:flex; gap:14px; align-items:center;">
@@ -507,6 +633,34 @@ const V = {
  </div>`;
     }
 };
+
+function renderNotifsModal() {
+    const box = $('#nc');
+    if (!box) return;
+    box.innerHTML = `
+      <div class="row">
+        <div>
+          <h2>Уведомления</h2>
+          <span class="mu" style="font-size:12px;">Временные напоминания о лабах и сообщения старосты / админа</span>
+        </div>
+        <button type="button" class="ghost" data-a="close-notifs">✕</button>
+      </div>
+      <div class="notif-list">
+        ${S.notifs.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : ''} ${n.unread ? 'unread' : ''}">
+          <div class="notif-meta">
+            <em class="bd ${n.kind === 'lab' ? 'w' : 'ok'}">${n.kind === 'lab' ? 'Лабораторная' : 'Группа / Админ'}</em>
+            <span>${n.time}</span>
+          </div>
+          <b style="font-size:14px;">${n.title}</b>
+          <span class="mu" style="font-size:13px;">${n.text}</span>
+        </div>`).join('')}
+      </div>
+      <div class="row" style="gap:10px;">
+        <button type="button" class="ghost" data-a="read-notifs" style="flex:1;">Отметить прочитанным</button>
+        <button type="button" class="btn sm" data-a="close-notifs">Закрыть</button>
+      </div>
+    `;
+}
 
 function respond(q) {
     q = q.toLowerCase();
@@ -578,11 +732,13 @@ function ask(q) {
 
 function addEv() {
     const t = $('#f-t').value.trim(), s = $('#f-s').value, e = $('#f-e').value, er = $('#f-err');
+    const wd = weekdayForDate(S.monthIdx, S.selectedDayNum);
+    const wBucket = weekBucketForDate(S.monthIdx, S.selectedDayNum);
     if (!t) { er.textContent = 'Введи название события.'; return }
     if (!s || !e || e <= s) { er.textContent = 'Время окончания должно быть позже начала.'; return }
-    const c = S.ev.find(x => x.d === S.day && x.w === S.week && x.st !== 'x' && s < x.e && e > x.s);
+    const c = S.ev.find(x => x.d === wd && x.w === wBucket && x.st !== 'x' && s < x.e && e > x.s);
     if (c && !S.force) { S.force = 1; er.textContent = 'Пересекается с «' + c.t + '». Нажми ещё раз, чтобы добавить.'; return }
-    const n = E(S.day, s, e, t, '', 'own', S.week);
+    const n = E(wd, s, e, t, '', 'own', wBucket);
     n.rep = $('#f-r').value;
     S.ev.push(n);
     S.form = false;
@@ -608,6 +764,29 @@ function geo() {
     }
 }
 
+function renderTourSlide(i) {
+    const step = TOUR[i];
+    $('#tc').innerHTML = `
+        <div class="tour-slide" key="${i}">
+            <div class="tour-content">
+                <div class="tour-top">
+                    <div class="tour-dots">${TOUR.map((_, idx) => `<i class="${idx === i ? 'on' : ''}"></i>`).join('')}</div>
+                    <button class="link" data-a="tour" data-v="${TOUR.length}">Пропустить</button>
+                </div>
+                <div class="tour-badge">${ic(step[3])}<span>Раздел «${step[4]}» · Шаг ${i + 1} из ${TOUR.length}</span></div>
+                <h1>${step[0]}</h1>
+                <p class="mu" style="margin-top:8px; font-size:15px;">${step[1]}</p>
+                <div class="tour-actions">
+                    ${i > 0 ? `<button class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
+                    <button class="btn" data-a="tour" data-v="${i + 1}">${i + 1 < TOUR.length ? 'Далее' : 'Начать работу'}</button>
+                </div>
+            </div>
+            <div class="tour-illustration">
+                ${tourIllustration(i)}
+            </div>
+        </div>`;
+}
+
 function auth(i) {
     const c = $('#ac');
     const authBox = $('#auth');
@@ -626,27 +805,12 @@ function auth(i) {
         authBox.hidden = true;
         appBox.hidden = false;
         tourOverlay.hidden = false;
-        const step = TOUR[i];
-        S.tab = step[3];
-        render();
-
-        $('#tc').innerHTML = `
-            <div class="tour-content">
-                <div class="tour-top">
-                    <div class="tour-dots">${TOUR.map((_, idx) => `<i class="${idx === i ? 'on' : ''}"></i>`).join('')}</div>
-                    <button class="link" data-a="tour" data-v="${TOUR.length}">Пропустить</button>
-                </div>
-                <div class="tour-badge">${ic(step[3])}<span>Раздел «${step[4]}» · Шаг ${i + 1} из ${TOUR.length}</span></div>
-                <h1>${step[0]}</h1>
-                <p class="mu" style="margin-top:8px; font-size:15px;">${step[1]}</p>
-                <div class="tour-actions">
-                    ${i > 0 ? `<button class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
-                    <button class="btn" data-a="tour" data-v="${i + 1}">${i + 1 < TOUR.length ? 'Далее' : 'Начать работу'}</button>
-                </div>
-            </div>
-            <div class="tour-illustration">
-                ${tourIllustration(i)}
-            </div>`;
+        if (!appBox.dataset.ready) {
+            S.tab = 'home';
+            render();
+            appBox.dataset.ready = '1';
+        }
+        renderTourSlide(i);
     }
 }
 
@@ -658,15 +822,18 @@ const A = {
             S.tab = 'home';
             render();
         } else {
-            auth(+v);
+            renderTourSlide(+v);
         }
     },
     logout() {
+        $('#app').dataset.ready = '';
         S.tab = 'home';
+        S.showWelcomeBadge = true;
         auth(-1);
     },
     tab(v) {
         if (S.tab !== v) {
+            if (v !== 'home') S.showWelcomeBadge = false;
             S.tab = v;
             S.showSuggest = false;
             render(true);
@@ -674,11 +841,44 @@ const A = {
         }
     },
     alerts() {
-        const top = ranked()[0];
-        toast(`Напоминание: ${top.t} (${dlT(top).toLowerCase()})`);
+        S.notifOpen = true;
+        $('#notif-overlay').hidden = false;
+        renderNotifsModal();
     },
-    week(v) { S.week = +v; S.force = 0; render() },
-    day(v) { S.day = +v; S.force = 0; render() },
+    'close-notifs'() {
+        S.notifOpen = false;
+        $('#notif-overlay').hidden = true;
+    },
+    'read-notifs'() {
+        S.notifs.forEach(n => { n.unread = false; });
+        renderNotifsModal();
+        render();
+        toast('Все уведомления отмечены прочитанными');
+    },
+    reward(v) {
+        const item = REWARDS.find(r => r.id === v);
+        if (item) toast(item.msg);
+    },
+    'graph-day'(v) {
+        S.activeGraphDay = +v;
+        render();
+    },
+    month(v) {
+        const nextIdx = S.monthIdx + (+v);
+        if (nextIdx >= 0 && nextIdx < MONTHS.length) {
+            S.monthIdx = nextIdx;
+            S.selectedDayNum = 1;
+            S.force = 0;
+            render();
+        } else {
+            toast('Доступны декабрь 2026 и январь 2027');
+        }
+    },
+    'pick-date'(v) {
+        S.selectedDayNum = +v;
+        S.force = 0;
+        render();
+    },
     form() { S.form = !S.form; S.force = 0; render() },
     add: addEv,
     geo,
@@ -700,6 +900,10 @@ const A = {
     'load-group'() {
         const input = document.getElementById('group-input');
         if (input) loadSchedule(input.value.trim());
+    },
+    'pick-avatar'() {
+        const inp = $('#avatar-file');
+        if (inp) inp.click();
     },
     'pick-home'(v) {
         S.customHome = v;
@@ -727,6 +931,11 @@ const A = {
 };
 
 document.addEventListener('click', e => {
+    if (e.target.id === 'notif-overlay') {
+        S.notifOpen = false;
+        $('#notif-overlay').hidden = true;
+        return;
+    }
     const b = e.target.closest('[data-a]');
     if (!b || b.tagName === 'SELECT' || b.type === 'checkbox') {
         if (!e.target.closest('.addr-box') && S.showSuggest) {
@@ -765,6 +974,16 @@ document.addEventListener('focusin', e => {
 });
 
 document.addEventListener('change', e => {
+    if (e.target.id === 'avatar-file' && e.target.files && e.target.files[0]) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            S.avatarUrl = ev.target.result;
+            render();
+            toast('Аватар обновлён');
+        };
+        reader.readAsDataURL(e.target.files[0]);
+        return;
+    }
     const b = e.target.closest('[data-a]');
     if (b && (b.tagName === 'SELECT' || b.type === 'checkbox')) {
         const f = A[b.dataset.a];
@@ -773,6 +992,10 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.notifOpen) {
+        S.notifOpen = false;
+        $('#notif-overlay').hidden = true;
+    }
     if (e.key === 'Enter' && e.target.id === 'q') ask(e.target.value);
 });
 
@@ -781,6 +1004,12 @@ function render(isTabChange = false) {
         if ($('#logo-aside') && !$('#logo-aside').innerHTML) $('#logo-aside').innerHTML = getLogoSvg();
         if ($('#logo-mtop') && !$('#logo-mtop').innerHTML) $('#logo-mtop').innerHTML = getLogoSvg();
         $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
+
+        const profBtn = $('#top-profile-btn');
+        if (profBtn) profBtn.classList.toggle('active-profile', S.tab === 'me');
+
+        const dot = $('#notif-dot');
+        if (dot) dot.hidden = !S.notifs.some(n => n.unread);
 
         const view = $('#view');
         view.innerHTML = V[S.tab]();
