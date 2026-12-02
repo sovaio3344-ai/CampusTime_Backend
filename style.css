@@ -258,25 +258,28 @@ p {
 }
 
 .logo svg,
-.mp-logo-svg {
+.logo img,
+.mp-logo-img {
     display: block;
-    width: 174px;
-    height: 46px;
+    width: auto;
+    max-width: 185px;
+    height: 44px;
+    object-fit: contain;
     flex: none;
-    color: #141419;
-    filter: none !important;
+    /* На светлой теме переворачиваем белый SVG в тёмный, чтобы он не сливался с белым/светлым фоном */
+    filter: invert(1) contrast(1.05);
 }
 
-:root[data-theme="dark"] .logo svg,
-:root[data-theme="dark"] .mp-logo-svg {
-    color: #FFFFFF;
+:root[data-theme="dark"] .logo img,
+:root[data-theme="dark"] .mp-logo-img {
+    filter: none;
 }
 
 @media (prefers-color-scheme: dark) {
 
-    :root:not([data-theme="light"]) .logo svg,
-    :root:not([data-theme="light"]) .mp-logo-svg {
-        color: #FFFFFF;
+    :root:not([data-theme="light"]) .logo img,
+    :root:not([data-theme="light"]) .mp-logo-img {
+        filter: none;
     }
 }
 

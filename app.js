@@ -36,29 +36,8 @@ const P = {
 };
 const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
-let logoSeq = 0;
 function getLogoSvg() {
-    const uid = ++logoSeq;
-    return `<svg class="mp-logo-svg" viewBox="0 0 360 100" width="174" height="46" role="img" aria-label="Московский Политех">
-  <defs>
-    <linearGradient id="mp-ring-grad-${uid}" x1="15%" y1="10%" x2="85%" y2="90%">
-      <stop offset="0%" stop-color="currentColor" stop-opacity="0.95"/>
-      <stop offset="52%" stop-color="currentColor" stop-opacity="0.45"/>
-      <stop offset="82%" stop-color="currentColor" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="currentColor" stop-opacity="0.85"/>
-    </linearGradient>
-    <mask id="mp-ring-cut-${uid}">
-      <rect width="100" height="100" fill="#FFFFFF"/>
-      <circle cx="81" cy="50" r="15.5" fill="#000000"/>
-    </mask>
-  </defs>
-  <g mask="url(#mp-ring-cut-${uid})">
-    <circle cx="48" cy="50" r="32" fill="none" stroke="url(#mp-ring-grad-${uid})" stroke-width="19"/>
-  </g>
-  <circle cx="81" cy="50" r="12.5" fill="currentColor"/>
-  <text x="108" y="45" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="800" font-size="28" fill="currentColor" letter-spacing="-0.3">московский</text>
-  <text x="108" y="79" font-family="Onest, system-ui, -apple-system, sans-serif" font-weight="800" font-size="28" fill="currentColor" letter-spacing="-0.3">политех</text>
-</svg>`;
+    return `<img class="mp-logo-img" src="logo-polytech.svg" alt="Московский Политех">`;
 }
 
 /* Вкладка Профиль убрана из навигации — открывается только кнопкой справа сверху */
