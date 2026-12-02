@@ -75,10 +75,15 @@ const pl = (n, a) => a[n % 10 == 1 && n % 100 != 11 ? 0 : (n % 10 > 1 && n % 10 
 
 const SAFETY_BUFFER = 5;
 
+const STREAK_DAYS = 4;
+
 const REWARDS = [
-    { id: 'r1', icon: '⚡', title: 'Анти-дедлайн', sub: 'Лаба в работе раньше срока', msg: 'Ачивка «Анти-дедлайн»: ты уже взялся за лабораторную до дедлайна!' },
-    { id: 'r2', icon: '🚇', title: 'Метро-снайпер', sub: 'Маршрут и запас посчитаны', msg: 'Ачивка «Метро-снайпер»: до корпуса без лишней спешки и опозданий.' },
-    { id: 'r3', icon: '🔥', title: 'Серия 4 дня', sub: 'Держишь ритм первокурсника', msg: 'Ачивка «Серия 4 дня»: стабильный темп без выгорания.' }
+    { id: 'r1', icon: '⚡', title: 'Анти-дедлайнов: 5', sub: 'Количественное · 3 из 5 вовремя', msg: '«Анти-дедлайнов: 5»: сдано 3 из 5 работ без просрочек.' },
+    { id: 'r2', icon: '🔥', title: 'Серия 10 дней', sub: `Количественное · ${STREAK_DAYS} из 10 дней`, msg: `«Серия 10 дней»: ритм держится ${STREAK_DAYS} дня подряд.` },
+    { id: 'r3', icon: '✅', title: 'Первый вход', sub: 'Разовое · аккаунт подключён', msg: '«Первый вход»: ты успешно вошёл в CampusTime.' },
+    { id: 'r4', icon: '📋', title: 'План дедлайнов', sub: 'Разовое · список задач открыт', msg: '«План дедлайнов»: все текущие работы собраны в одном месте.' },
+    { id: 'r5', icon: '📚', title: 'Пар закрыто: 30', sub: 'Количественное · 18 из 30 пар', msg: '«Пар закрыто: 30»: учтено 18 пар по расписанию.' },
+    { id: 'r6', icon: '🗺️', title: 'Маршрутов: 10', sub: 'Количественное · 6 из 10 проверок', msg: '«Маршрутов: 10»: проверено 6 маршрутов до корпусов.' }
 ];
 
 const ADDRESS_POOL = [
@@ -365,8 +370,7 @@ const pairs = (d, w = 0) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.
 
 const demo = () => `<label class="sw"><input type="checkbox" data-a="off" class="off"><span>ЛК недоступен (демо сбоя)</span></label><label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>`;
 
-const evH = (x, hl) => `<li class="ev ${x.k} ${x.st} ${hl ? 'hl' : ''}"><div class="t">${x.s}<br><small>${x.e}</small></div><div class="b"><b>${x.t}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${x.r}</span>` : ''}<em class="bd">${x.k === 'pair' ? 'Пара' : 'Своё'}</em>${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
-
+const evH = (x, hl) => `<li class="ev ${x.k} ${x.st} ${hl ? 'hl' : ''}"><div class="t">${x.s}<br><small>${x.e}</small></div><div class="b"><b>${x.t}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${x.r}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 function wakeInfo() {
     const p = pairs(T + 1, 0)[0];
     if (!p) return null;
@@ -377,13 +381,14 @@ function wakeInfo() {
     return { p, baseWay, minsWay, res, dep, up: dep - 40 };
 }
 
-function renderWaveChart(vals, activeIdx) {
+function renderWaveChart(hoursList, activeIdx) {
     const w = 360, h = 104, padX = 14, padY = 14;
-    const stepX = (w - padX * 2) / (vals.length - 1);
-    const pts = vals.map((v, idx) => {
+    const maxH = 8;
+    const stepX = (w - padX * 2) / (hoursList.length - 1);
+    const pts = hoursList.map((hrs, idx) => {
         const x = padX + idx * stepX;
-        const y = h - padY - ((v / 100) * (h - padY * 2));
-        return { x, y, v };
+        const y = h - padY - (Math.min(hrs, maxH) / maxH) * (h - padY * 2);
+        return { x, y, hrs };
     });
 
     let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
@@ -397,8 +402,8 @@ function renderWaveChart(vals, activeIdx) {
 
     return `<div class="wave-box">
       <div class="wave-head">
-        <b>Ритм недели</b>
-        <span>${DAYS_SHORT[activeIdx]}: ${activePt.v}% фокуса</span>
+        <b>Учебная нагрузка по дням</b>
+        <span>${DAYS_SHORT[activeIdx]}: ~${activePt.hrs} ч</span>
       </div>
       <svg class="wave-svg" viewBox="0 0 ${w} ${h}" fill="none">
         <defs>
@@ -463,7 +468,7 @@ const V = {
                 </div>
 
                 <div class="card">
-                    <div class="row"><h2>Награды и ритм</h2><span class="bd ok">3 открыто</span></div>
+                    <div class="row"><h2>Достижения</h2><span class="bd ok">🔥 Серия: ${STREAK_DAYS} дн.</span></div>
                     <div class="rewards-grid">
                         ${REWARDS.map(r => `<button type="button" class="reward-item" data-a="reward" data-v="${r.id}">
                             <span class="reward-badge">${r.icon}</span>
@@ -481,19 +486,20 @@ const V = {
         </div>`;
     },
     ai() {
-        const top = ranked()[0], p = prio(top), waveVals = [68, 88, 76, 84, 62, 54, 79];
-        return `<div class="card"><div class="row"><h2>Мой тайм-менеджмент</h2><button class="link" data-a="tab" data-v="tasks">Подробнее →</button></div>
+        const top = ranked()[0], p = prio(top), totalEst = S.tasks.reduce((acc, k) => acc + est(k), 0), dayHours = [3.5, 5.0, 3.0, 6.5, 5.0, 2.0, 1.5];
+        return `<div class="card"><div class="row"><h2>Сколько времени уйдёт</h2><button class="link" data-a="tab" data-v="tasks">К задачам →</button></div>
+ <p class="mu" style="font-size:13px; margin-top:6px;">Помогает прикинуть объём задач на неделю и выбрать день, когда проще закрыть лабы.</p>
  <div class="tm">
    <div class="ring">
      <svg viewBox="0 0 132 132">
        <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
-       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="244 340" transform="rotate(-90 66 66)"/>
+       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="220 340" transform="rotate(-90 66 66)"/>
      </svg>
-     <div class="ring-label"><b>72%</b><small>План выполнен</small></div>
+     <div class="ring-label"><b>~${totalEst} ч</b><small>на ${S.tasks.length} лабы</small></div>
    </div>
-   ${renderWaveChart(waveVals, S.activeGraphDay)}
+   ${renderWaveChart(dayHours, S.activeGraphDay)}
  </div>
- <div class="note"><span class="ico">${ic('tasks')}</span><div><b>Приоритет сейчас: ${top.t}</b><br><span class="mu">${p.lbl} · Срок ${dlT(top).toLowerCase()} · Начни не позже: ${p.start}</span></div></div></div>
+ <div class="note"><span class="ico">${ic('tasks')}</span><div><b>Сначала закрой: ${top.t}</b><br><span class="mu">Оценка ~${est(top)} ч · Дедлайн ${dlT(top).toLowerCase()} · Начать не позже: ${p.start}</span></div></div></div>
  <div class="card" style="margin-top:16px"><div id="log">${S.msgs.map(m => m.u ? `<div class="m u">${m.t}</div>` : `<div class="m">${m.t}${m.conf !== undefined ? `<div class="src">${m.src.map(s => `<em class="bd">${s}</em>`).join('')}<em class="bd ${m.conf < 70 ? 'w' : 'ok'}">Уверенность ${m.conf}%</em></div>` : ''}${m.nd ? '<div class="src"><em class="bd w">Нет данных</em></div>' : ''}${m.act ? `<div class="src"><button class="ghost" data-a="${m.act[0]}" data-v="${m.act[1]}">${m.act[2]}</button></div>` : ''}</div>`).join('')}</div>
  <div class="chips">${['Во сколько вставать завтра?', 'Сколько ехать до корпуса?', 'Что по лабе №3?', 'Где аудитория 412?', 'Есть переносы пар?'].map(q => `<button class="ghost" data-a="ask" data-v="${q}">${q}</button>`).join('')}</div>
  <div class="send"><input id="q" placeholder="Напиши сообщение..." aria-label="Сообщение"><button class="btn" data-a="send" aria-label="Отправить">→</button></div></div>`;
@@ -533,11 +539,12 @@ const V = {
    </div>
    <div class="card">
      <div class="row"><h2>${DAYS_SHORT[wd]}, ${S.selectedDayNum} ${m.name.split(' ')[0].toLowerCase()}</h2><span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span></div>
-     ${fp ? `<div class="strip" aria-label="Подготовка, дорога и первая пара"><i class="h" style="flex:40">Подготовка</i><i class="h" style="flex:${minsWay + res}">Дорога ${minsWay} мин</i><i class="p" style="flex:${mins(fp.e) - mins(fp.s)}">Пара</i></div><p class="mu" style="font-size:13px; margin-bottom:14px;">Маршрут от ${fromLabel()} до ${camp.dat} (${minsWay} мин): подъём в ${fmt(mins(fp.s) - minsWay - res - 40)}, выход в ${fmt(mins(fp.s) - minsWay - res)}</p>` : ''}
+     ${fp ? `<div class="strip" aria-label="Подготовка, дорога и первая пара"><i class="h" style="flex:40">Подготовка</i><i class="h" style="flex:${minsWay + res}">В путь</i><i class="p" style="flex:${mins(fp.e) - mins(fp.s)}">1-я пара</i></div><p class="mu" style="font-size:13px; margin:8px 0 14px;">Дорога от ${fromLabel()} до ${camp.dat} займёт ${minsWay} мин · подъём в ${fmt(mins(fp.s) - minsWay - res - 40)}, выход в ${fmt(mins(fp.s) - minsWay - res)}</p>` : ''}
      <ul style="margin-top:8px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== 0 || S.selectedDayNum !== 2 || x === first))).join('') : '<li class="mu" style="padding:18px 0; text-align:center;">В этот день событий и пар нет.</li>'}</ul>
    </div>
  </div>`;
     },
+
     tasks() {
         return `<h1>Мои задачи</h1><p class="mu">Порядок зависит от срока и сложности. Сложность уточняют оценки студентов.</p><div class="card" style="margin-top:20px">${ranked().map(k => { const p = prio(k); return `<div class="task"><div class="row"><b>${k.t}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${p.lbl}</em></div><span class="mu" style="font-size:13px; display:block; margin:4px 0">${k.c} · Срок: ${dlT(k)}</span><div class="bar"><i style="width:${k.d * 20}%"></i></div><span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5, около ${est(k)} ч работы. Напомню: ${p.start}.</span><div class="chips"><button class="ghost" data-a="fb" data-v="${k.id}:-0.5">Было легче</button><button class="ghost" data-a="fb" data-v="${k.id}:0">Как ожидал</button><button class="ghost" data-a="fb" data-v="${k.id}:0.5">Было сложнее</button></div></div>` }).join('')}</div>`;
     },
