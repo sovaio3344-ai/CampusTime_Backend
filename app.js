@@ -1,25 +1,49 @@
 const $ = s => document.querySelector(s);
-const mins = t => { const a = t.split(':'); return +a[0] * 60 + +a[1] };
-const fmt = n => { n = ((n % 1440) + 1440) % 1440; return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') };
-const T = 2, NOW = '09:20', NM = T * 1440 + mins(NOW); // Среда, 2 декабря 2026
+const mins = t => { const a = t.split(':'); return +a[0] * 60 + +a[1]; };
+const fmt = n => {
+    n = ((Math.round(n) % 1440) + 1440) % 1440;
+    return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+};
+// Округление кратно 5 минутам в меньшую сторону (чтобы при увеличении пути выход/подъём сдвигались раньше)
+const floor5 = n => Math.floor(n / 5) * 5;
+
+const T = 2, NOW = '09:20', NM = T * 1440 + mins(NOW);
+
+const RU_MONTHS = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+];
+const RU_MONTHS_GEN = [
+    'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
+];
+
+function buildMonthMeta(year, month0) {
+    const first = new Date(year, month0, 1);
+    const totalDays = new Date(year, month0 + 1, 0).getDate();
+    const startBlank = (first.getDay() + 6) % 7;
+    const prev = new Date(year, month0 - 1, 1);
+    const next = new Date(year, month0 + 1, 1);
+    return {
+        year,
+        month0,
+        name: `${RU_MONTHS[month0]} ${year}`,
+        genName: RU_MONTHS_GEN[month0],
+        prevLabel: RU_MONTHS[prev.getMonth()],
+        nextLabel: RU_MONTHS[next.getMonth()],
+        startBlank,
+        totalDays
+    };
+}
 
 const MONTHS = [
-    {
-        name: 'Декабрь 2026',
-        prevLabel: 'Ноябрь',
-        nextLabel: 'Январь',
-        startBlank: 1, // 1 декабря 2026 — вторник (0=Пн, 1=Вт)
-        totalDays: 31,
-        weekIndex: 0
-    },
-    {
-        name: 'Январь 2027',
-        prevLabel: 'Декабрь',
-        nextLabel: 'Февраль',
-        startBlank: 4, // 1 января 2027 — пятница
-        totalDays: 31,
-        weekIndex: 1
-    }
+    buildMonthMeta(2026, 11),
+    buildMonthMeta(2027, 0),
+    buildMonthMeta(2027, 1),
+    buildMonthMeta(2027, 2),
+    buildMonthMeta(2027, 3),
+    buildMonthMeta(2027, 4),
+    buildMonthMeta(2027, 5)
 ];
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -36,54 +60,83 @@ const P = {
 };
 const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
-function isDarkTheme() {
-    const t = document.documentElement.dataset.theme;
-    if (t === 'dark') return true;
-    if (t === 'light') return false;
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-}
-
 function getLogoSvg() {
     const isDark = document.documentElement.dataset.theme === 'dark'
         || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme:dark)').matches);
     const src = isDark ? './logo-white.svg' : './logo-black.svg';
     return `<img class="mp-logo-img" src="${src}" alt="Московский Политех">`;
 }
+
 function syncLogos() {
     if ($('#logo-aside')) $('#logo-aside').innerHTML = getLogoSvg();
     if ($('#logo-mtop')) $('#logo-mtop').innerHTML = getLogoSvg();
     if ($('#auth') && !$('#auth').hidden && $('#ac')) {
-        const btnText = $('#ac').querySelector('button[data-a="login"]') ? 'Войти через ЛК' : '';
+        const btnText = $('#ac').querySelector('button[data-a="login"]') ? 'Войти через личный кабинет' : '';
         if (btnText) {
             $('#ac').innerHTML = `<div class="logo" style="justify-content:center; margin-bottom:24px;">${getLogoSvg()}</div>
                 <h1 style="text-align:center;">CampusTime</h1>
-                <p class="mu" style="text-align:center; margin-bottom:24px;">Расписание, дедлайны и дорога до корпусов Политеха в одном месте.</p>
+                <p class="mu" style="text-align:center; margin-bottom:24px;">Расписание, сроки сдачи и дорога до корпусов университета в одном месте.</p>
                 <button class="btn" data-a="login">${btnText}</button>`;
         }
     }
 }
 
-/* Вкладка Профиль убрана из навигации — открывается только кнопкой справа сверху */
 const NAV = [
     ['home', 'Главная', 'Главная'],
     ['ai', 'ИИ-ассистент', 'Чат'],
-    ['cal', 'Расписание', 'Пары'],
+    ['cal', 'Расписание', 'Занятия'],
     ['tasks', 'Задания', 'Задания'],
     ['nav', 'Навигация', 'Карта']
 ];
 const pl = (n, a) => a[n % 10 == 1 && n % 100 != 11 ? 0 : (n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2];
 
 const SAFETY_BUFFER = 5;
-
 const STREAK_DAYS = 4;
 
+// Толстые разноцветные SVG-иконки для достижений (огонь — красный)
+function rewardSvg(kind) {
+    if (kind === 'bolt') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <path d="M16 3L6 16h7l-1 9 10-13h-7l1-9z" fill="#F59E0B" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>`;
+    }
+    if (kind === 'fire') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <path d="M14.5 3.5c.6 4.4-2.5 6.8-4.5 9.2-1.8 2.1-2.5 4.3-2.5 6.3 0 3.9 3.1 6.5 6.8 6.5 4.1 0 7.2-2.9 7.2-7.1 0-3.7-2.4-6.7-5.2-8.7.3 1.8-.4 3.2-1.5 3.9.4-2.3.1-3.8-2.8-5.1z" fill="#EC2550" stroke="#B91C3C" stroke-width="2.3" stroke-linejoin="round"/>
+          <path d="M14.3 23.5c-2 0-3.4-1.3-3.4-3.1 0-1.9 1.7-3.4 3.4-4.7 1.7 1.3 3.4 2.8 3.4 4.7 0 1.8-1.4 3.1-3.4 3.1z" fill="#FF9E2C"/>
+        </svg>`;
+    }
+    if (kind === 'check') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="20" height="20" rx="6" fill="#22C55E" stroke="#15803D" stroke-width="2.3"/>
+          <path d="M9.5 14.2l3 3 6-6.4" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
+    }
+    if (kind === 'plan') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <rect x="6" y="4" width="16" height="20" rx="4" fill="#6366F1" stroke="#4338CA" stroke-width="2.3"/>
+          <path d="M10 10h8M10 14h8M10 18h5" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>`;
+    }
+    if (kind === 'books') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <rect x="4" y="6" width="9" height="16" rx="2.5" fill="#0EA5E9" stroke="#0369A1" stroke-width="2.2"/>
+          <rect x="15" y="6" width="9" height="16" rx="2.5" fill="#A855F7" stroke="#7E22CE" stroke-width="2.2"/>
+        </svg>`;
+    }
+    return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+      <circle cx="14" cy="14" r="10" fill="#EC4899" stroke="#BE185D" stroke-width="2.3"/>
+      <path d="M10 14l2.8 2.8L18 11.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+}
+
 const REWARDS = [
-    { id: 'r1', icon: '⚡', title: 'Анти-дедлайнов: 5', sub: 'Количественное · 3 из 5 вовремя', msg: '«Анти-дедлайнов: 5»: сдано 3 из 5 работ без просрочек.' },
-    { id: 'r2', icon: '🔥', title: 'Серия 10 дней', sub: `Количественное · ${STREAK_DAYS} из 10 дней`, msg: `«Серия 10 дней»: ритм держится ${STREAK_DAYS} дня подряд.` },
-    { id: 'r3', icon: '✅', title: 'Первый вход', sub: 'Разовое · аккаунт подключён', msg: '«Первый вход»: ты успешно вошёл в CampusTime.' },
-    { id: 'r4', icon: '📋', title: 'План дедлайнов', sub: 'Разовое · список задач открыт', msg: '«План дедлайнов»: все текущие работы собраны в одном месте.' },
-    { id: 'r5', icon: '📚', title: 'Пар закрыто: 30', sub: 'Количественное · 18 из 30 пар', msg: '«Пар закрыто: 30»: учтено 18 пар по расписанию.' },
-    { id: 'r6', icon: '🗺️', title: 'Маршрутов: 10', sub: 'Количественное · 6 из 10 проверок', msg: '«Маршрутов: 10»: проверено 6 маршрутов до корпусов.' }
+    { id: 'r1', kind: 'bolt', title: 'Без просрочек: 5', tip: 'Количественное · 3 из 5 работ сдано вовремя без переноса срока.' },
+    { id: 'r2', kind: 'fire', title: 'Серия 10 дней', tip: `Количественное · ${STREAK_DAYS} из 10 дней подряд с активностью в расписании и задачах.` },
+    { id: 'r3', kind: 'check', title: 'Первый вход', tip: 'Разовое · выполнен вход в CampusTime и открыт личный план.' },
+    { id: 'r4', kind: 'plan', title: 'План задач', tip: 'Разовое · добавлены и расставлены по приоритету текущие лабораторные работы.' },
+    { id: 'r5', kind: 'books', title: 'Занятий учтено: 30', tip: 'Количественное · 18 из 30 занятий учтено в календаре.' },
+    { id: 'r6', kind: 'route', title: 'Маршрутов: 10', tip: 'Количественное · 6 из 10 расчётов дороги до корпусов выполнено.' }
 ];
 
 const ADDRESS_POOL = [
@@ -138,17 +191,29 @@ const TRAVEL_MATRIX = {
 };
 
 let nid = 0;
-const E = (d, s, e, t, r, k, w = 0) => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w });
+const E = (d, s, e, t, r, k, w = 0, dateIso = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso });
+
+function getDayGreeting(hour = new Date().getHours()) {
+    if (hour >= 5 && hour < 12) return 'Доброе утро';
+    if (hour >= 12 && hour < 18) return 'Добрый день';
+    if (hour >= 18 && hour < 23) return 'Добрый вечер';
+    return 'Доброй ночи';
+}
 
 const S = {
     tab: 'home',
+    calMode: 'study', // 'study' | 'session' | 'teacher'
+    selectedTeacher: 'Иванов А.С.',
+    knownTeachers: ['Иванов А.С.', 'Смирнова Е.В.', 'Соколов Д.И.'],
+    taskSort: 'prio', // 'prio' | 'deadline' | 'diff' | 'hours'
     monthIdx: 0,
-    selectedDayNum: 2, // 2 декабря 2026
+    selectedDayNum: 2,
     role: 's',
     off: false,
     dormId: 'd3',
     campusId: 'bs',
     geoMins: null,
+    mapWidgetMins: null,
     geoCoords: null,
     form: false,
     force: 0,
@@ -158,38 +223,61 @@ const S = {
     showSuggest: false,
     showWelcomeBadge: true,
     notifOpen: false,
+    allRewardsOpen: false,
     avatarUrl: '',
     activeGraphDay: 2,
+    subjectMultipliers: {
+        'Программирование': 1.0,
+        'Офисные приложения': 1.0
+    },
     notifs: [
-        { id: 1, kind: 'lab', title: 'Сдача лабораторной №3 по Программированию', text: 'Временное напоминание: срок сдачи в пятницу до 23:59.', time: 'Временное · до 04.12', unread: true },
-        { id: 2, kind: 'lab', title: 'Лабораторная №2 по Офисным приложениям', text: 'Временное напоминание: проверь оформление перед отправкой.', time: 'Временное · до 06.12', unread: true },
-        { id: 3, kind: 'staff', title: 'Староста группы 261-333', text: 'Канал готов для объявлений старосты и администратора о переносах и собраниях.', time: 'От старосты', unread: false }
+        { id: 3, kind: 'staff', title: 'Староста группы 261-333', text: 'Объявления старосты и куратора о переносах занятий, зачётах и организационных встречах.', time: 'От старосты', unread: true },
+        { id: 1, kind: 'lab', title: 'Сдача лабораторной работы №3 по Программированию', text: 'Временное напоминание: срок сдачи в пятницу до 23:59.', time: 'Временное · до 04.12', unread: true },
+        { id: 2, kind: 'lab', title: 'Лабораторная работа №2 по Офисным приложениям', text: 'Временное напоминание: проверьте оформление перед отправкой.', time: 'Временное · до 06.12', unread: false }
     ],
+    remoteStudyDays: {},
+    remoteSessionDays: {},
+    remoteTeacherDays: {},
     ev: [
-        E(0, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
-        E(1, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
-        E(1, '10:40', '12:10', 'Введение в проектную деятельность', 'ауд. 508', 'pair', 0),
-        E(2, '12:20', '13:50', 'Математический анализ', 'ауд. 305', 'pair', 0),
-        E(3, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
-        E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
-        E(3, '14:00', '15:30', 'Физика', 'ауд. 210', 'pair', 0),
-        E(4, '10:40', '12:10', 'Офисные приложения', 'ауд. 301', 'pair', 0),
-        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 0),
-        E(1, '10:40', '12:10', 'Математический анализ', 'ауд. 305', 'pair', 1),
-        E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 1),
-        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 1)
+        E(0, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0),
+        E(1, '09:00', '10:30', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(1, '10:40', '12:10', 'Введение в проектную деятельность · Соколов Д.И.', 'ауд. 508', 'pair', 0),
+        E(2, '12:20', '13:50', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(3, '09:00', '10:30', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(3, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0),
+        E(3, '14:00', '15:30', 'Физика · Соколов Д.И.', 'ауд. 210', 'pair', 0),
+        E(4, '10:40', '12:10', 'Офисные приложения · Соколов Д.И.', 'ауд. 301', 'pair', 0),
+        E(4, '12:20', '13:50', 'Физика · Соколов Д.И.', 'ауд. 210', 'pair', 0),
+        E(1, '10:40', '12:10', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 1),
+        E(3, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 1),
+        E(4, '12:20', '13:50', 'Физика · Соколов Д.И.', 'ауд. 210', 'pair', 1)
+    ],
+    sessionEv: [
+        E(1, '10:00', '12:00', 'Экзамен · Математический анализ', 'ауд. 305', 'pair', 0),
+        E(4, '11:00', '12:30', 'Зачёт · Программирование', 'ауд. 412', 'pair', 0)
     ],
     tasks: [
-        { id: 1, t: 'Лабораторная работа №3', dat: 'лабораторной №3', c: 'Программирование', dl: [4, '23:59'], d: 4, n: 37 },
-        { id: 2, t: 'Лабораторная работа №2', dat: 'лабораторной №2', c: 'Офисные приложения', dl: [6, '23:59'], d: 3, n: 52 }
+        { id: 1, t: 'Лабораторная работа №3', dat: 'лабораторной работы №3', c: 'Программирование', dl: [4, '23:59'], d: 4, n: 37, lastFeedback: '' },
+        { id: 2, t: 'Лабораторная работа №2', dat: 'лабораторной работы №2', c: 'Офисные приложения', dl: [6, '23:59'], d: 3, n: 52, lastFeedback: '' }
     ],
-    msgs: [{ u: 0, t: 'Привет! Отвечаю по расписанию, дедлайнам и маршрутам до корпусов Политеха. С чего начнём?' }]
+    msgs: [{ u: 0, t: 'Здравствуйте! Помогаю рассчитать время подъёма и выхода, подобрать план под сроки задач, проверить расписание занятий, сессии и преподавателей и подсказать маршрут до корпуса.' }]
 };
+
+function setBotReply(payload) {
+    const botMsg = Object.assign({ u: 0 }, payload);
+    const lastIdx = S.msgs.map(m => m.u).lastIndexOf(0);
+    if (lastIdx >= 0) {
+        S.msgs[lastIdx] = botMsg;
+    } else {
+        S.msgs.push(botMsg);
+    }
+}
 
 const getDorm = () => DORMS.find(d => d.id === S.dormId) || DORMS[0];
 const getCampus = () => CAMPUSES.find(c => c.id === S.campusId) || CAMPUSES[0];
 
 function baseTravelMins() {
+    if (S.mapWidgetMins && S.mapWidgetMins > 0) return S.mapWidgetMins;
     if (S.dormId === 'geo' && S.geoMins) return S.geoMins;
     if (S.dormId === 'home' && S.customHome) {
         const hit = ADDRESS_POOL.find(x => x.label.toLowerCase() === S.customHome.toLowerCase());
@@ -205,9 +293,14 @@ function travelMins() {
 }
 
 function fromLabel() {
-    if (S.dormId === 'geo') return 'твоей геолокации';
+    if (S.dormId === 'geo') return 'вашей геолокации';
     if (S.dormId === 'home') return S.customHome ? `дома (${S.customHome})` : 'дома';
     return getDorm().gen;
+}
+
+function formatDateIso(monthIdx, dayNum) {
+    const m = MONTHS[monthIdx] || MONTHS[0];
+    return `${m.year}-${String(m.month0 + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
 }
 
 function yandexMapUrls() {
@@ -238,54 +331,124 @@ function weekdayForDate(monthIdx, dayNum) {
 function weekBucketForDate(monthIdx, dayNum) {
     const m = MONTHS[monthIdx] || MONTHS[0];
     const slot = m.startBlank + dayNum - 1;
-    return Math.min(1, Math.floor(slot / 7) + m.weekIndex);
+    return Math.min(1, Math.floor(slot / 7) + (monthIdx > 0 ? 1 : 0));
 }
 
-async function loadSchedule(group) {
+function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
+    const iso = formatDateIso(monthIdx, dayNum);
+    const remoteMap = mode === 'session'
+        ? S.remoteSessionDays
+        : mode === 'teacher'
+            ? S.remoteTeacherDays
+            : S.remoteStudyDays;
+
+    if (remoteMap && Array.isArray(remoteMap[iso])) {
+        const mapped = remoteMap[iso].map((item, idx) => {
+            const parts = (item.time || '09:00-10:30').split('-');
+            return {
+                id: `rem-${mode}-${iso}-${idx}`,
+                d: weekdayForDate(monthIdx, dayNum),
+                s: (parts[0] || '09:00').trim(),
+                e: (parts[1] || '10:30').trim(),
+                t: item.subject || 'Занятие',
+                r: Array.isArray(item.audience) && item.audience.length ? `ауд. ${item.audience.join(', ')}` : '',
+                k: 'pair',
+                st: '',
+                rep: '',
+                w: 0,
+                dateIso: iso
+            };
+        });
+        const customOwn = mode === 'teacher' ? [] : S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
+        return sorted([...mapped, ...customOwn]);
+    }
+
+    const wd = weekdayForDate(monthIdx, dayNum);
+    if (mode === 'teacher') {
+        const needle = (S.selectedTeacher || '').toLowerCase();
+        return sorted(S.ev.filter(x => x.d === wd && x.k === 'pair' && (!needle || x.t.toLowerCase().includes(needle))));
+    }
+    if (mode === 'session') {
+        const baseSess = S.sessionEv.filter(x => x.d === wd);
+        const customSess = S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
+        return sorted([...baseSess, ...customSess]);
+    }
+    const wBucket = weekBucketForDate(monthIdx, dayNum);
+    return sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
+}
+
+async function loadSchedule(group, mode = S.calMode, startDateStr = '') {
     if (!group) {
         toast('Введите номер группы');
         return;
     }
-    toast(`Загрузка расписания для ${group}...`);
+    const modeLabel = mode === 'session'
+        ? 'расписания сессии'
+        : mode === 'teacher'
+            ? `расписания преподавателя (${S.selectedTeacher})`
+            : 'расписания занятий';
+    toast(`Загрузка ${modeLabel} для ${group}...`);
     try {
-        const today = new Date().toISOString().split('T')[0];
-        const response = await fetch(`/schedule?group=${encodeURIComponent(group)}&date=${today}`);
+        const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
+        const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(S.selectedTeacher)}` : '';
+        const url = `/schedule?group=${encodeURIComponent(group)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
+        const response = await fetch(url);
         if (!response.ok) throw new Error('Группа не найдена');
         const data = await response.json();
-        S.ev = S.ev.filter(e => e.k === 'own');
-        let count = 0;
-        if (data && data.grid) {
+
+        if (Array.isArray(data.teachers) && data.teachers.length) {
+            S.knownTeachers = data.teachers;
+            if (!S.knownTeachers.includes(S.selectedTeacher)) {
+                S.selectedTeacher = S.knownTeachers[0];
+            }
+        }
+
+        let totalDaysLoaded = 0;
+        if (data && data.days && typeof data.days === 'object') {
+            if (mode === 'session') {
+                S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
+            } else if (mode === 'teacher') {
+                S.remoteTeacherDays = { ...data.days };
+            } else {
+                S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
+            }
+            totalDaysLoaded = Object.keys(data.days).length;
+        }
+
+        if (mode === 'study' && data && Array.isArray(data.grid)) {
+            S.ev = S.ev.filter(e => e.k === 'own');
             data.grid.forEach((dayLessons, dayIndex) => {
                 if (!dayLessons) return;
                 dayLessons.forEach(lessonList => {
-                    if (lessonList && lessonList.length > 0) {
-                        lessonList.forEach(lesson => {
-                            if (lesson.subject) {
-                                const start = lesson.time ? lesson.time.split('-')[0].trim() : '09:00';
-                                const end = lesson.time ? lesson.time.split('-')[1].trim() : '10:30';
-                                S.ev.push(E(dayIndex, start, end, lesson.subject, lesson.audience ? lesson.audience.join(', ') : '', 'pair', 0));
-                                count++;
-                            }
-                        });
-                    }
+                    if (!lessonList || lessonList.length === 0) return;
+                    lessonList.forEach(lesson => {
+                        if (lesson.subject) {
+                            const start = lesson.time ? lesson.time.split('-')[0].trim() : '09:00';
+                            const end = lesson.time ? lesson.time.split('-')[1].trim() : '10:30';
+                            S.ev.push(E(dayIndex, start, end, lesson.subject, lesson.audience ? `ауд. ${lesson.audience.join(', ')}` : '', 'pair', 0));
+                        }
+                    });
                 });
             });
         }
+
         S.group = group;
-        toast(count === 0 ? 'На эту неделю пар нет' : `Расписание для ${group} загружено`);
+        toast(totalDaysLoaded === 0
+            ? `На выбранный период (${modeLabel}) записей не найдено`
+            : `Загружено дней: ${totalDaysLoaded} (${modeLabel})`);
         render();
     } catch (error) {
         console.error(error);
-        toast(`Не удалось загрузить данные для ${group}. Проверьте сервер.`);
+        toast(`Не удалось получить ответ сервера для ${group}. Используются локальные данные.`);
         render();
     }
 }
 
 const TOUR = [
-    ['Ассистент для пробуждения', 'Считает подъём и выход с учётом дороги от общежития или домашнего адреса и запаса на проходную.', 'tab', 'home', 'Главная'],
-    ['Интерактивные Яндекс.Карты', 'Выбирай общежитие или адрес дома и нужный корпус — маршрут строится сразу в навигаторе.', 'tab', 'nav', 'Навигация'],
-    ['Умный календарь', 'Сетка месяца, события по дням и полоса тайминга перед первой парой.', 'tab', 'cal', 'Расписание'],
-    ['Ранжирование задач', 'Подсказывает, за что браться первым — по дедлайнам и реальной сложности.', 'tab', 'tasks', 'Задания']
+    ['Расчёт подъёма и выхода', 'Определяет время пробуждения и выхода с учётом пути от общежития или домашнего адреса и запаса на дорогу.', 'tab', 'home', 'Главная'],
+    ['Интерактивные Яндекс.Карты', 'Позволяет выбрать точку отправления и корпус университета, проверить время пути и открыть маршрут в картах.', 'tab', 'nav', 'Навигация'],
+    ['Умный календарь', 'Показывает сетку месяцев, режим занятий, сессии и преподавателей, а также события выбранного дня.', 'tab', 'cal', 'Расписание'],
+    ['Приоритеты заданий', 'Помогает выстроить порядок работы над заданиями по срокам сдачи и оценке трудоёмкости.', 'tab', 'tasks', 'Задания']
 ];
 
 function tourIllustration(i) {
@@ -295,14 +458,14 @@ function tourIllustration(i) {
           <rect x="38" y="32" width="54" height="54" rx="16" fill="var(--rd-light)"/>
           <circle cx="65" cy="59" r="14" stroke="var(--rd)" stroke-width="2.5"/>
           <path d="M65 51v8l5 3" stroke="var(--rd)" stroke-width="2.5" stroke-linecap="round"/>
-          <text x="108" y="52" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11" font-weight="700">БУДИЛЬНИК И ВЫХОД</text>
+          <text x="108" y="52" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11" font-weight="700">ПОДЪЁМ И ВЫХОД</text>
           <text x="108" y="79" fill="var(--tx)" font-family="Onest, sans-serif" font-size="21" font-weight="800">Подъём 08:10 · Выход 08:50</text>
           <rect x="38" y="106" width="114" height="28" rx="9" fill="var(--blue-light)"/>
           <text x="95" y="124" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Дорога 32 мин</text>
           <rect x="162" y="106" width="128" height="28" rx="9" fill="var(--pur-light)"/>
-          <text x="226" y="124" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">+5 мин на проходную</text>
+          <text x="226" y="124" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">+5 мин на дорогу</text>
           <rect x="300" y="106" width="102" height="28" rx="9" fill="var(--rd)"/>
-          <text x="351" y="124" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="11" font-weight="700">Пара в 09:30</text>
+          <text x="351" y="124" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="11" font-weight="700">Занятие 09:30</text>
         </svg>`;
     }
     if (i === 1) {
@@ -323,7 +486,7 @@ function tourIllustration(i) {
         return `<svg viewBox="0 0 440 165" fill="none">
           <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
           <rect x="38" y="28" width="90" height="28" rx="8" fill="var(--s2)" stroke="var(--ln)"/>
-          <text x="83" y="46" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="600">Подготовка</text>
+          <text x="83" y="46" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="600">Сборы</text>
           <rect x="134" y="28" width="114" height="28" rx="8" fill="var(--blue-light)"/>
           <text x="191" y="46" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Дорога 32 мин</text>
           <rect x="254" y="28" width="148" height="28" rx="8" fill="var(--rd)"/>
@@ -331,7 +494,7 @@ function tourIllustration(i) {
           <rect x="38" y="70" width="364" height="64" rx="14" fill="var(--s2)"/>
           <rect x="52" y="82" width="5" height="40" rx="2.5" fill="var(--rd)"/>
           <text x="70" y="100" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="700">Программирование · ауд. 412</text>
-          <text x="70" y="119" fill="var(--mu)" font-family="Onest, sans-serif" font-size="12">Сетка месяца · Синхронизировано</text>
+          <text x="70" y="119" fill="var(--mu)" font-family="Onest, sans-serif" font-size="12">Занятия, сессия и преподаватели</text>
         </svg>`;
     }
     return `<svg viewBox="0 0 440 165" fill="none">
@@ -345,7 +508,7 @@ function tourIllustration(i) {
       <rect x="36" y="86" width="368" height="50" rx="12" fill="var(--s2)"/>
       <text x="52" y="107" fill="var(--tx)" font-family="Onest, sans-serif" font-size="13" font-weight="700">Лабораторная работа №2</text>
       <rect x="312" y="94" width="78" height="22" rx="7" fill="var(--pur-light)"/>
-      <text x="351" y="109" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">В фокусе</text>
+      <text x="351" y="109" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">В планах</text>
       <rect x="52" y="120" width="244" height="6" rx="3" fill="var(--ln)"/>
       <rect x="52" y="120" width="142" height="6" rx="3" fill="var(--pur)"/>
     </svg>`;
@@ -356,203 +519,342 @@ function toast(t) {
     e.textContent = t;
     e.classList.add('on');
     clearTimeout(toast.h);
-    toast.h = setTimeout(() => e.classList.remove('on'), 2600);
+    toast.h = setTimeout(() => e.classList.remove('on'), 2800);
 }
+
 const sorted = a => a.slice().sort((x, y) => x.s < y.s ? -1 : 1);
-const est = k => k.d * 1.5;
-const dlT = k => (k.dl[0] === T ? 'Сегодня' : k.dl[0] === T + 1 ? 'Завтра' : DAYS[k.dl[0]][0]) + ', ' + k.dl[1];
-function prio(k) {
-    const abs = k.dl[0] * 1440 + mins(k.dl[1]), r = est(k) / ((abs - NM) / 60), st = abs - est(k) * 120;
-    return { r, lbl: r >= .15 ? 'Срочно' : r >= .04 ? 'Скоро' : 'В фокусе', start: st <= NM ? 'уже пора начинать' : DAYS[Math.floor(st / 1440)][0] + ' ' + fmt(st) };
+
+function subjectCoeff(task) {
+    return S.subjectMultipliers[task.c] || 1.0;
 }
-const ranked = () => S.tasks.slice().sort((a, b) => prio(b).r - prio(a).r);
+
+const est = k => Number((k.d * 1.5 * subjectCoeff(k)).toFixed(1));
+const dlT = k => (k.dl[0] === T ? 'Сегодня' : k.dl[0] === T + 1 ? 'Завтра' : DAYS[k.dl[0]][0]) + ', ' + k.dl[1];
+
+function prio(k) {
+    const abs = k.dl[0] * 1440 + mins(k.dl[1]);
+    const hoursLeft = Math.max(1, (abs - NM) / 60);
+    const r = est(k) / hoursLeft;
+    const st = abs - est(k) * 120;
+    return {
+        r,
+        lbl: r >= .15 ? 'Срочно' : r >= .04 ? 'Скоро' : 'В планах',
+        start: st <= NM ? 'уже пора начинать' : DAYS[Math.floor(st / 1440)][0] + ' ' + fmt(floor5(st))
+    };
+}
+
+function ranked() {
+    const list = S.tasks.slice();
+    if (S.taskSort === 'deadline') {
+        return list.sort((a, b) => (a.dl[0] * 1440 + mins(a.dl[1])) - (b.dl[0] * 1440 + mins(b.dl[1])));
+    }
+    if (S.taskSort === 'diff') {
+        return list.sort((a, b) => b.d - a.d);
+    }
+    if (S.taskSort === 'hours') {
+        return list.sort((a, b) => est(b) - est(a));
+    }
+    return list.sort((a, b) => prio(b).r - prio(a).r);
+}
+
 const pairs = (d, w = 0) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.k === 'pair' && x.st !== 'x'));
 
-const demo = () => `<label class="sw"><input type="checkbox" data-a="off" class="off"><span>ЛК недоступен (демо сбоя)</span></label><label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>`;
+const demo = () => `<label class="sw"><input type="checkbox" data-a="off" class="off"><span>Личный кабинет недоступен (демо сбоя)</span></label><label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>`;
 
-const evH = (x, hl) => `<li class="ev ${x.k} ${x.st} ${hl ? 'hl' : ''}"><div class="t">${x.s}<br><small>${x.e}</small></div><div class="b"><b>${x.t}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${x.r}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+const evH = (x, hl) => `<li class="ev ${x.k} ${x.st} ${hl ? 'hl' : ''}"><div class="t">${x.s}<br><small>${x.e}</small></div><div class="b"><b>${x.t}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${x.r}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+
 function wakeInfo() {
     const p = pairs(T + 1, 0)[0];
     if (!p) return null;
     const baseWay = baseTravelMins();
     const minsWay = travelMins();
     const res = S.off ? 20 : 10;
-    const dep = mins(p.s) - minsWay - res;
-    return { p, baseWay, minsWay, res, dep, up: dep - 40 };
+    const rawDep = mins(p.s) - minsWay - res;
+    const dep = floor5(rawDep);
+    const up = floor5(dep - 40);
+    return { p, baseWay, minsWay, res, dep, up };
 }
 
-function renderWaveChart(hoursList, activeIdx) {
-    const w = 360, h = 104, padX = 14, padY = 14;
-    const maxH = 8;
-    const stepX = (w - padX * 2) / (hoursList.length - 1);
-    const pts = hoursList.map((hrs, idx) => {
-        const x = padX + idx * stepX;
-        const y = h - padY - (Math.min(hrs, maxH) / maxH) * (h - padY * 2);
-        return { x, y, hrs };
-    });
+// Лёгкий читаемый график нагрузки без лишнего шума
+function renderLightWorkloadChart(hoursList, activeIdx) {
+    const maxHours = Math.max(6, ...hoursList);
+    const activeHrs = hoursList[activeIdx] ?? hoursList[2];
+    const activeDayName = DAYS_SHORT[activeIdx] || 'Ср';
 
-    let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-        const p0 = pts[i], p1 = pts[i + 1];
-        const cx = ((p0.x + p1.x) / 2).toFixed(1);
-        lineD += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
-    }
-    const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${h} L ${pts[0].x.toFixed(1)} ${h} Z`;
-    const activePt = pts[activeIdx] || pts[2];
-
-    return `<div class="wave-box">
-      <div class="wave-head">
-        <b>Учебная нагрузка по дням</b>
-        <span>${DAYS_SHORT[activeIdx]}: ~${activePt.hrs} ч</span>
+    return `<div class="light-chart">
+      <div class="light-chart-head">
+        <span class="mu">Нагрузка по дням</span>
+        <b>${activeDayName} · ~${activeHrs} ч</b>
       </div>
-      <svg class="wave-svg" viewBox="0 0 ${w} ${h}" fill="none">
-        <defs>
-          <linearGradient id="waveFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#EC2550" stop-opacity="0.34"/>
-            <stop offset="65%" stop-color="#9164C9" stop-opacity="0.12"/>
-            <stop offset="100%" stop-color="#9164C9" stop-opacity="0"/>
-          </linearGradient>
-          <linearGradient id="waveStroke" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#EC2550"/>
-            <stop offset="60%" stop-color="#9164C9"/>
-            <stop offset="100%" stop-color="#2C5BBA"/>
-          </linearGradient>
-        </defs>
-        <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="var(--ln)" stroke-width="1" stroke-dasharray="3 4"/>
-        <path d="${areaD}" fill="url(#waveFill)"/>
-        <path d="${lineD}" stroke="url(#waveStroke)" stroke-width="3" stroke-linecap="round"/>
-        ${pts.map((p, idx) => `<g style="cursor:pointer" data-a="graph-day" data-v="${idx}">
-          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${idx === activeIdx ? 6.5 : 4.2}" fill="${idx === activeIdx ? '#EC2550' : 'var(--sf)'}" stroke="${idx === activeIdx ? '#fff' : '#9164C9'}" stroke-width="2.5"/>
-          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="13" fill="transparent"/>
-        </g>`).join('')}
-      </svg>
-      <div class="wave-days">
-        ${DAYS_SHORT.map((d, idx) => `<span class="${idx === activeIdx ? 'active-d' : ''}">${d}</span>`).join('')}
+      <div class="light-bars">
+        ${hoursList.map((hrs, idx) => {
+        const pct = Math.max(14, Math.round((hrs / maxHours) * 100));
+        const sel = idx === activeIdx;
+        return `<button type="button" class="lbar-col ${sel ? 'on' : ''}" data-a="graph-day" data-v="${idx}">
+              <span class="lbar-num">${hrs}ч</span>
+              <span class="lbar-track"><i style="height:${pct}%"></i></span>
+              <span class="lbar-day">${DAYS_SHORT[idx]}</span>
+            </button>`;
+    }).join('')}
       </div>
     </div>`;
 }
 
+// Крупная минималистичная статистика роста ученика в 1 прямоугольнике (по 2 диаграммы в строке)
+function renderStudentGrowthStats() {
+    const feedbackCount = S.tasks.reduce((acc, t) => acc + Math.max(0, (t.n || 0) - 35), 0);
+    const skillGrowthPct = Math.min(96, 68 + feedbackCount * 4);
+    const pacePct = Math.min(95, 74 + STREAK_DAYS * 3);
+    const rewardProgressPct = Math.round((REWARDS.length / 8) * 100);
+    const calibrationPct = Math.min(98, 82 + feedbackCount * 3);
+
+    const ring = (pct, color, valueText, title, desc) => {
+        const c = 2 * Math.PI * 30;
+        const dash = Math.round((pct / 100) * c);
+        return `<div class="stat-tile">
+          <div class="stat-ring">
+            <svg viewBox="0 0 76 76" width="76" height="76">
+              <circle cx="38" cy="38" r="30" fill="none" stroke="var(--ln)" stroke-width="7"/>
+              <circle cx="38" cy="38" r="30" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${dash} ${c.toFixed(1)}" transform="rotate(-90 38 38)"/>
+            </svg>
+            <span>${valueText}</span>
+          </div>
+          <div class="stat-copy">
+            <b>${title}</b>
+            <p class="mu">${desc}</p>
+          </div>
+        </div>`;
+    };
+
+    return `<div class="card growth-panel" style="margin-top:16px;">
+      <div class="growth-header">
+        <h2>Динамика и прогресс</h2>
+        <span class="mu">Рост темпа, наград и точности оценки</span>
+      </div>
+      <div class="growth-grid-2x2">
+        ${ring(skillGrowthPct, '#EC2550', `${skillGrowthPct}%`, 'Рост темпа и выносливости', 'Насколько уверенно закрываются учебные задачи с учётом практики и оценок сложности.')}
+        ${ring(pacePct, '#9164C9', `${STREAK_DAYS} дн.`, 'Серия учебных дней', 'Непрерывный ритм работы с расписанием, сроками и маршрутами до корпусов.')}
+        ${ring(rewardProgressPct, '#2C5BBA', `${REWARDS.length}/8`, 'Коллекция наград', 'Открытые разовые и количественные достижения за дисциплину и вовремя сданные работы.')}
+        ${ring(calibrationPct, '#16A34A', `${calibrationPct}%`, 'Калибровка оценок', 'Точность прогноза часов по предметам после твоих отметок «Легче / Сложнее».')}
+      </div>
+    </div>`;
+}
+
+function buildSmartAiRecommendation() {
+    const top = ranked()[0];
+    const p = prio(top);
+    const coeff = subjectCoeff(top);
+    const estHours = est(top);
+    const freeDayIdx = [5, 6, 0, 2, 1, 4, 3].find(idx => pairs(idx, 0).length <= 1) ?? 5;
+    const freeDayName = DAYS_SHORT[freeDayIdx];
+
+    let rationale = `Срок сдачи ${dlT(top).toLowerCase()}, трудоёмкость ~${estHours} ч (коэффициент предмета ${coeff.toFixed(2)}×).`;
+    if (top.lastFeedback === 'harder') {
+        rationale += ' Оценка увеличена после отзыва «Было сложнее».';
+    } else if (top.lastFeedback === 'easier') {
+        rationale += ' Оценка снижена после отзыва «Было легче».';
+    }
+
+    return { top, p, estHours, coeff, freeDayName, rationale };
+}
+
 const V = {
     home() {
-        const td = pairs(T, 0), nx = td.find(x => x.s > NOW), first = td.find(x => x.e > NOW), top = ranked()[0], p = prio(top), gap = nx ? mins(nx.s) - mins(NOW) : 0;
+        const td = pairs(T, 0);
+        const nx = td.find(x => x.s > NOW);
+        const first = td.find(x => x.e > NOW);
+        const top = ranked()[0];
+        const p = prio(top);
+        const gap = nx ? mins(nx.s) - mins(NOW) : 0;
+        const greeting = getDayGreeting();
+
         return `
-        ${S.showWelcomeBadge ? `<div class="welcome-chip"><b>Отличная работа!</b><span>Ты всё успеваешь 💜</span></div>` : ''}
+        ${S.showWelcomeBadge ? `<div class="welcome-chip"><b>${greeting}!</b><span>Расписание и задачи готовы к работе.</span></div>` : ''}
         <div class="card" style="margin-bottom:20px; display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
             <div style="flex:1; min-width:200px;">
-                <label style="font-size:13px; font-weight:600; color:var(--tx); display:block; margin-bottom:6px;">Твоя группа</label>
+                <label style="font-size:13px; font-weight:600; color:var(--tx); display:block; margin-bottom:6px;">Учебная группа</label>
                 <input type="text" id="group-input" value="${S.group}" placeholder="Например, 261-333">
             </div>
             <button class="btn sm" data-a="load-group" style="padding:11px 22px;">Загрузить</button>
         </div>
-        <h1>Привет, Валерия!</h1><p class="mu" style="font-size:15px;">Всё под рукой — расписание, дедлайны и дорога до корпусов.</p>
+        <div class="greeting-header">
+            <h1>Привет, Валерия!</h1>
+            <span class="streak-pill" title="Серия учебных дней подряд">🔥 Серия: ${STREAK_DAYS} дн.</span>
+        </div>
+        <p class="mu" style="font-size:15px;">Всё под рукой — расписание, сроки сдачи и дорога до корпусов университета.</p>
         
         <div class="stats">
-            <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${td.length}</b><span>${pl(td.length, ['пара', 'пары', 'пар'])} сегодня</span></div></div>
-            <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>задачи в работе</span></div></div>
-            <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + gap % 60 + ' мин' : '—'}</b><span>до следующей пары</span></div></div>
+            <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${td.length}</b><span>${pl(td.length, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
+            <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>задания в работе</span></div></div>
+            <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + gap % 60 + ' мин' : '—'}</b><span>до следующего занятия</span></div></div>
         </div>
 
         <div class="cols">
             <div class="card">
                 <div class="row" style="margin-bottom:16px"><h2>Моё расписание</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
-                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu">Сегодня пар нет — отличное время закрыть задачи.</li>'}</ul>
+                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu">Сегодня занятий нет — можно спокойно закрыть текущие задания.</li>'}</ul>
             </div>
             <div class="stack">
                 <div class="card">
-                    <div class="row" style="margin-bottom:16px"><h2>Мои задачи</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
+                    <div class="row" style="margin-bottom:16px"><h2>Мои задания</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
                     <div class="dl">
                         <span class="ico">${ic('clock')}</span>
                         <div><b>${top.t}</b><br><span class="mu" style="font-size:13px">${top.c}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${dlT(top)}</em></div>
                     </div>
-                    <p class="mu" style="margin:12px 0 0;font-size:13px">${p.lbl}. Начни не позже: ${p.start}</p>
-                </div>
-
-                <div class="card">
-                    <div class="row"><h2>Достижения</h2><span class="bd ok">🔥 Серия: ${STREAK_DAYS} дн.</span></div>
-                    <div class="rewards-grid">
-                        ${REWARDS.map(r => `<button type="button" class="reward-item" data-a="reward" data-v="${r.id}">
-                            <span class="reward-badge">${r.icon}</span>
-                            <span class="reward-title">${r.title}</span>
-                            <span class="reward-sub">${r.sub}</span>
-                        </button>`).join('')}
-                    </div>
+                    <p class="mu" style="margin:12px 0 0;font-size:13px">${p.lbl}. Начать не позже: ${p.start}</p>
                 </div>
 
                 <div class="card dark">
-                    <div style="z-index:1"><h2>Нужна помощь?</h2><p>Спроси у AI-ассистента — подскажет по парам, дедлайнам и маршрутам.</p></div>
+                    <div style="z-index:1"><h2>Нужна помощь?</h2><p>Спросите ассистента — подскажет по занятиям, срокам сдачи и маршрутам.</p></div>
                     <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ассистента">→</button>
                 </div>
             </div>
         </div>`;
     },
     ai() {
-        const top = ranked()[0], p = prio(top), totalEst = S.tasks.reduce((acc, k) => acc + est(k), 0), dayHours = [3.5, 5.0, 3.0, 6.5, 5.0, 2.0, 1.5];
-        return `<div class="card"><div class="row"><h2>Сколько времени уйдёт</h2><button class="link" data-a="tab" data-v="tasks">К задачам →</button></div>
- <p class="mu" style="font-size:13px; margin-top:6px;">Помогает прикинуть объём задач на неделю и выбрать день, когда проще закрыть лабы.</p>
+        const smart = buildSmartAiRecommendation();
+        const totalEst = Number(S.tasks.reduce((acc, k) => acc + est(k), 0).toFixed(1));
+        const dayHours = [3.5, 5.0, 3.0, 6.5, 5.0, 2.0, 1.5];
+        const ringPct = Math.min(100, Math.round((totalEst / 16) * 100));
+        const dashLen = Math.round((ringPct / 100) * 339.3);
+
+        return `<div class="card">
+ <div class="row"><h2>Тайм-менеджмент</h2><button class="link" data-a="tab" data-v="tasks">К заданиям →</button></div>
+ <p class="mu" style="font-size:13px; margin-top:6px;">Помогает оценить объём учебных заданий на неделю и подобрать удобный день для лабораторных работ.</p>
  <div class="tm">
    <div class="ring">
      <svg viewBox="0 0 132 132">
        <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
-       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="220 340" transform="rotate(-90 66 66)"/>
+       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${dashLen} 339.3" transform="rotate(-90 66 66)"/>
      </svg>
-     <div class="ring-label"><b>~${totalEst} ч</b><small>на ${S.tasks.length} лабы</small></div>
+     <div class="ring-label"><b>~${totalEst} ч</b><small>на ${S.tasks.length} ${pl(S.tasks.length, ['задание', 'задания', 'заданий'])}</small></div>
    </div>
-   ${renderWaveChart(dayHours, S.activeGraphDay)}
+   ${renderLightWorkloadChart(dayHours, S.activeGraphDay)}
  </div>
- <div class="note"><span class="ico">${ic('tasks')}</span><div><b>Сначала закрой: ${top.t}</b><br><span class="mu">Оценка ~${est(top)} ч · Дедлайн ${dlT(top).toLowerCase()} · Начать не позже: ${p.start}</span></div></div></div>
- <div class="card" style="margin-top:16px"><div id="log">${S.msgs.map(m => m.u ? `<div class="m u">${m.t}</div>` : `<div class="m">${m.t}${m.conf !== undefined ? `<div class="src">${m.src.map(s => `<em class="bd">${s}</em>`).join('')}<em class="bd ${m.conf < 70 ? 'w' : 'ok'}">Уверенность ${m.conf}%</em></div>` : ''}${m.nd ? '<div class="src"><em class="bd w">Нет данных</em></div>' : ''}${m.act ? `<div class="src"><button class="ghost" data-a="${m.act[0]}" data-v="${m.act[1]}">${m.act[2]}</button></div>` : ''}</div>`).join('')}</div>
- <div class="chips">${['Во сколько вставать завтра?', 'Сколько ехать до корпуса?', 'Что по лабе №3?', 'Где аудитория 412?', 'Есть переносы пар?'].map(q => `<button class="ghost" data-a="ask" data-v="${q}">${q}</button>`).join('')}</div>
- <div class="send"><input id="q" placeholder="Напиши сообщение..." aria-label="Сообщение"><button class="btn" data-a="send" aria-label="Отправить">→</button></div></div>`;
+ <div class="note">
+   <span class="ico">${ic('tasks')}</span>
+   <div>
+     <b>Приоритет: ${smart.top.t} (${smart.p.lbl})</b><br>
+     <span class="mu">${smart.rationale} Старт не позже: ${smart.p.start} · Удобный день для разгрузки: ${smart.freeDayName}.</span>
+   </div>
+ </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+ <div id="log">${S.msgs.map(m => m.u ? `<div class="m u">${m.t}</div>` : `<div class="m">${m.t}${m.conf !== undefined ? `<div class="src">${m.src.map(s => `<em class="bd">${s}</em>`).join('')}<em class="bd ${m.conf < 70 ? 'w' : 'ok'}">Точность оценки ${m.conf}%</em></div>` : ''}${m.nd ? '<div class="src"><em class="bd w">Требуется уточнение</em></div>' : ''}${m.act ? `<div class="src"><button class="ghost" data-a="${m.act[0]}" data-v="${m.act[1]}">${m.act[2]}</button></div>` : ''}</div>`).join('')}</div>
+ <div class="chips">${['Во сколько вставать завтра?', 'Сколько ехать до корпуса?', 'Что по лабораторной работе №3?', 'Где проходит занятие?', 'Есть переносы занятий?'].map(q => `<button class="ghost" data-a="ask" data-v="${q}">${q}</button>`).join('')}</div>
+ <div class="send"><input id="q" placeholder="Напишите вопрос..." aria-label="Сообщение"><button class="btn" data-a="send" aria-label="Отправить">→</button></div>
+</div>
+
+${renderStudentGrowthStats()}`;
     },
     cal() {
         const m = MONTHS[S.monthIdx] || MONTHS[0];
-        const wd = weekdayForDate(S.monthIdx, S.selectedDayNum);
-        const wBucket = weekBucketForDate(S.monthIdx, S.selectedDayNum);
-        const list = sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
-        const fp = pairs(wd, wBucket)[0];
-        const first = (S.monthIdx === 0 && S.selectedDayNum === 2) ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
-        const res = S.off ? 20 : 10, minsWay = travelMins(), camp = getCampus();
+        const safeDay = Math.min(S.selectedDayNum, m.totalDays);
+        const wd = weekdayForDate(S.monthIdx, safeDay);
+        const list = eventsForDate(S.monthIdx, safeDay, S.calMode);
+        const fp = list.find(x => x.k === 'pair' && x.st !== 'x');
+        const first = (S.monthIdx === 0 && safeDay === 2 && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
+        const w = wakeInfo();
+        const minsWay = travelMins();
 
         const cells = [];
         for (let b = 0; b < m.startBlank; b++) {
             cells.push(`<div class="cal-cell muted"></div>`);
         }
         for (let day = 1; day <= m.totalDays; day++) {
-            const cWd = weekdayForDate(S.monthIdx, day);
-            const cWk = weekBucketForDate(S.monthIdx, day);
-            const hasEv = S.ev.some(x => x.d === cWd && x.w === cWk && x.st !== 'x');
-            const isSel = day === S.selectedDayNum;
+            const dayEvs = eventsForDate(S.monthIdx, day, S.calMode).filter(x => x.st !== 'x');
+            const hasEv = dayEvs.length > 0;
+            const isSel = day === safeDay;
             cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}</button>`);
         }
 
-        return `<div class="row" style="margin-bottom:18px"><h1>Расписание</h1><button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button></div>
- ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="margin-top:0"><label>Название<input id="f-t" placeholder="Например, тренировка"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div></div>` : ''}
- <div class="cal-layout">
-   <div class="card">
-     <div class="cal-head">
-       <button type="button" class="ghost" data-a="month" data-v="-1">← ${m.prevLabel}</button>
-       <span class="cal-month-pill">${m.name}</span>
-       <button type="button" class="ghost" data-a="month" data-v="1">${m.nextLabel} →</button>
-     </div>
-     <div class="cal-weekdays">${DAYS_SHORT.map(d => `<span>${d}</span>`).join('')}</div>
-     <div class="cal-grid">${cells.join('')}</div>
-   </div>
-   <div class="card">
-     <div class="row"><h2>${DAYS_SHORT[wd]}, ${S.selectedDayNum} ${m.name.split(' ')[0].toLowerCase()}</h2><span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span></div>
-     ${fp ? `<div class="strip" aria-label="Подготовка, дорога и первая пара"><i class="h" style="flex:40">Подготовка</i><i class="h" style="flex:${minsWay + res}">В путь</i><i class="p" style="flex:${mins(fp.e) - mins(fp.s)}">1-я пара</i></div><p class="mu" style="font-size:13px; margin:8px 0 14px;">Дорога от ${fromLabel()} до ${camp.dat} займёт ${minsWay} мин · подъём в ${fmt(mins(fp.s) - minsWay - res - 40)}, выход в ${fmt(mins(fp.s) - minsWay - res)}</p>` : ''}
-     <ul style="margin-top:8px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== 0 || S.selectedDayNum !== 2 || x === first))).join('') : '<li class="mu" style="padding:18px 0; text-align:center;">В этот день событий и пар нет.</li>'}</ul>
-   </div>
- </div>`;
-    },
+        const prepMins = 40;
+        const travelTotal = minsWay + (w ? w.res : 10);
+        const pairMins = fp ? Math.max(45, mins(fp.e) - mins(fp.s)) : 90;
 
+        return `<div class="row" style="margin-bottom:18px; gap:10px;">
+ <h1>Расписание</h1>
+ <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+   <div class="mode-switch" role="group" aria-label="Режим расписания">
+     <button type="button" class="mode-btn ${S.calMode === 'study' ? 'on' : ''}" data-a="cal-mode" data-v="study">Занятия</button>
+     <button type="button" class="mode-btn ${S.calMode === 'session' ? 'on' : ''}" data-a="cal-mode" data-v="session">Сессия</button>
+     <button type="button" class="mode-btn ${S.calMode === 'teacher' ? 'on' : ''}" data-a="cal-mode" data-v="teacher">Преподаватели</button>
+   </div>
+   <button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
+ </div>
+</div>
+
+${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+  <label style="font-size:13px; font-weight:600; color:var(--tx); display:flex; align-items:center; gap:10px; flex:1; min-width:220px;">
+    <span>Преподаватель:</span>
+    <select data-a="pick-teacher" style="flex:1;">
+      ${S.knownTeachers.map(t => `<option value="${t}" ${S.selectedTeacher === t ? 'selected' : ''}>${t}</option>`).join('')}
+    </select>
+  </label>
+  <button type="button" class="ghost" data-a="sync-teacher">Обновить из API</button>
+</div>` : ''}
+
+${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="margin-top:0"><label>Название<input id="f-t" placeholder="Например, подготовка к экзамену"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div></div>` : ''}
+
+<div class="cal-layout">
+  <div class="card">
+    <div class="cal-head">
+      <button type="button" class="ghost" data-a="month" data-v="-1">← ${m.prevLabel}</button>
+      <span class="cal-month-pill">${m.name}</span>
+      <button type="button" class="ghost" data-a="month" data-v="1">${m.nextLabel} →</button>
+    </div>
+    <div class="cal-weekdays">${DAYS_SHORT.map(d => `<span>${d}</span>`).join('')}</div>
+    <div class="cal-grid">${cells.join('')}</div>
+  </div>
+  <div class="card cal-day-card">
+    <div class="row">
+      <h2>${DAYS_SHORT[wd]}, ${safeDay} ${m.genName}</h2>
+      <span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span>
+    </div>
+    ${fp ? `<div class="cal-plan-box">
+      <div class="strip" aria-label="План утра перед первым занятием">
+        <i class="h" style="flex:${prepMins}">Сборы · ${prepMins}м</i>
+        <i class="h" style="flex:${travelTotal}">Дорога · ${travelTotal}м</i>
+        <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${fp.s}</i>
+      </div>
+    </div>` : ''}
+    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== 0 || safeDay !== 2 || x === first))).join('') : `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'В этот день занятий у выбранного преподавателя нет.' : 'В этот день занятий и событий нет.'}</li>`}</ul>
+  </div>
+</div>`;
+    },
     tasks() {
-        return `<h1>Мои задачи</h1><p class="mu">Порядок зависит от срока и сложности. Сложность уточняют оценки студентов.</p><div class="card" style="margin-top:20px">${ranked().map(k => { const p = prio(k); return `<div class="task"><div class="row"><b>${k.t}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${p.lbl}</em></div><span class="mu" style="font-size:13px; display:block; margin:4px 0">${k.c} · Срок: ${dlT(k)}</span><div class="bar"><i style="width:${k.d * 20}%"></i></div><span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5, около ${est(k)} ч работы. Напомню: ${p.start}.</span><div class="chips"><button class="ghost" data-a="fb" data-v="${k.id}:-0.5">Было легче</button><button class="ghost" data-a="fb" data-v="${k.id}:0">Как ожидал</button><button class="ghost" data-a="fb" data-v="${k.id}:0.5">Было сложнее</button></div></div>` }).join('')}</div>`;
+        return `<div class="row" style="margin-bottom:6px;">
+          <h1>Мои задания</h1>
+          <div class="mode-switch" role="group" aria-label="Сортировка заданий">
+            <button type="button" class="mode-btn ${S.taskSort === 'prio' ? 'on' : ''}" data-a="sort-tasks" data-v="prio">По приоритету</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'deadline' ? 'on' : ''}" data-a="sort-tasks" data-v="deadline">По сроку</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="sort-tasks" data-v="diff">По сложности</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="sort-tasks" data-v="hours">По часам</button>
+          </div>
+        </div>
+        <p class="mu">Порядок можно менять по приоритету, сроку сдачи, сложности или оценке часов. Отметки сложности уточняют прогноз.</p>
+        <div class="card" style="margin-top:20px">${ranked().map(k => {
+            const p = prio(k);
+            const coeff = subjectCoeff(k);
+            return `<div class="task">
+              <div class="row"><b>${k.t}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${p.lbl}</em></div>
+              <span class="mu" style="font-size:13px; display:block; margin:4px 0">${k.c} · Срок: ${dlT(k)}</span>
+              <div class="bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
+              <span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5 (коэф. ${coeff.toFixed(2)}×), оценка ~${est(k)} ч. Начать не позже: ${p.start}.</span>
+              <div class="chips">
+                <button class="ghost" data-a="fb" data-v="${k.id}:easier">Было легче</button>
+                <button class="ghost" data-a="fb" data-v="${k.id}:expected">Как ожидал</button>
+                <button class="ghost" data-a="fb" data-v="${k.id}:harder">Было сложнее</button>
+              </div>
+            </div>`;
+        }).join('')}</div>`;
     },
     nav() {
         const w = wakeInfo(), camp = getCampus(), minsWay = travelMins();
         const ymap = yandexMapUrls();
 
-        return `<h1>Навигация</h1><p class="mu" style="margin-bottom:20px;">Выбери общежитие или домашний адрес и корпус — маршрут обновится сразу.</p>
+        return `<h1>Навигация</h1><p class="mu" style="margin-bottom:20px;">Выберите точку отправления и корпус университета — маршрут и время выхода обновятся автоматически.</p>
  <div class="nav-grid">
    <div class="card" style="padding:14px">
      <div class="row" style="margin-bottom:12px; padding: 0 6px;">
@@ -560,29 +862,34 @@ const V = {
        <em class="bd ok" style="background:var(--rd-light); color:var(--rd); border:none; font-weight:600;">В пути: ${minsWay} мин</em>
      </div>
      <div class="ymap-wrap">
-        <iframe src="${ymap.widgetUrl}" allowfullscreen></iframe>
+        <iframe id="ymap-frame" src="${ymap.widgetUrl}" allowfullscreen></iframe>
      </div>
-     <div style="margin-top:14px;">
-        <a class="btn sm" href="${ymap.external}" target="_blank" rel="noopener" style="width:100%;">Открыть маршрут в Яндекс.Картах ↗</a>
+     <div class="map-sync-row">
+       <label class="map-mins-input">
+         <span>Минуты по карте</span>
+         <input type="number" id="map-custom-mins" min="1" max="180" value="${baseTravelMins()}" aria-label="Минуты маршрута по карте">
+       </label>
+       <button type="button" class="ghost" data-a="apply-map-mins">Применить время</button>
+       <a class="btn sm" href="${ymap.external}" target="_blank" rel="noopener">Открыть в Яндекс.Картах ↗</a>
      </div>
    </div>
 
    <div class="card">
      <h2>Параметры поездки</h2>
-     <p class="mu" style="margin:6px 0 16px; font-size:13px">Используются на карте, в расписании и для будильника.</p>
+     <p class="mu" style="margin:6px 0 16px; font-size:13px">Используются для расчёта времени в пути, выхода и подъёма (округление кратно 5 минутам в меньшую сторону).</p>
      <div class="f">
-       <label>Откуда ты едешь
+       <label>Откуда вы едете
          <select data-a="dorm">
            ${S.dormId === 'geo' ? `<option value="geo" selected>По геолокации (~${S.geoMins} мин)</option>` : ''}
            ${DORMS.map(d => {
             const label = d.id === 'home'
-                ? (S.customHome ? `Из дома: ${S.customHome}` : 'Из дома (укажи адрес в Профиле)')
+                ? (S.customHome ? `Из дома: ${S.customHome}` : 'Из дома (укажите адрес в Профиле)')
                 : `${d.name} — ${d.addr}`;
             return `<option value="${d.id}"${S.dormId === d.id ? ' selected' : ''}>${label}</option>`;
         }).join('')}
          </select>
        </label>
-       <label>Куда ты едешь
+       <label>Куда вы едете
          <select data-a="campus">
            ${CAMPUSES.map(c => `<option value="${c.id}"${S.campusId === c.id ? ' selected' : ''}>${c.name}</option>`).join('')}
          </select>
@@ -594,7 +901,7 @@ const V = {
      </div>
      <div class="route-summary">
        <div class="row" style="margin:0 0 10px"><span class="mu">Время в пути (+${SAFETY_BUFFER} мин запас)</span><b style="font-size:18px; color:var(--rd)">${minsWay} мин</b></div>
-       ${w ? `<div class="row" style="margin:0; padding-top:10px; border-top:1px solid var(--ln)"><span class="mu" style="font-size:13px">Завтра 1-я пара в ${w.p.s}</span><span style="font-size:13px">подъём в <b>${fmt(w.up)}</b>, выход в <b>${fmt(w.dep)}</b></span></div>` : '<span class="mu">Завтра пар нет.</span>'}
+       ${w ? `<div class="row" style="margin:0; padding-top:10px; border-top:1px solid var(--ln); gap:8px;"><span class="mu" style="font-size:13px">Завтра 1-е занятие в ${w.p.s}</span><span style="font-size:13px">подъём в <b>${fmt(w.up)}</b>, выход в <b>${fmt(w.dep)}</b></span></div>` : '<span class="mu">Завтра занятий нет.</span>'}
      </div>
    </div>
  </div>`;
@@ -604,6 +911,7 @@ const V = {
         const matches = S.showSuggest
             ? ADDRESS_POOL.filter(item => !q || item.label.toLowerCase().includes(q) || item.tag.toLowerCase().includes(q)).slice(0, 5)
             : [];
+        const visibleRewards = REWARDS.slice(0, 4);
 
         return `<h1>Профиль</h1>
  <div class="me">
@@ -613,18 +921,16 @@ const V = {
       <input type="file" id="avatar-file" accept="image/*" hidden>
     </div>
     <b style="font-size:20px; margin-top:4px;">Валерия Иванова</b>
-    <span class="mu" style="font-size:14px;">Группа ${S.group} · 1 курс</span>
+    <span class="mu" style="font-size:14px;">Группа ${S.group} · 1 курс · 🔥 Серия ${STREAK_DAYS} дн.</span>
  </div>
  <div class="cols">
     <div class="card">
         <div class="me-r"><span class="ico">@</span><div><b>Электронная почта</b><span class="mu">valeria@edu.mospolytech.ru</span></div></div>
-        <div class="me-r"><span class="ico">${ic('me')}</span><div><b>Личный кабинет</b><span class="mu">Профиль подключён</span></div></div>
-        <div class="me-r"><span class="ico">${ic('tasks')}</span><div><b>Уведомления и староста</b><span class="mu">Напоминания о лабах и сообщения группы активны</span></div></div>
         
-        <div class="me-r" style="flex-direction:column; align-items:stretch; gap:12px;">
-            <div style="display:flex; gap:14px; align-items:center;">
+        <div class="me-r me-home-row">
+            <div class="me-home-head">
                 <span class="ico">${ic('nav')}</span>
-                <div><b>Домашний адрес</b><span class="mu">Начни вводить адрес — подскажу ближайшие варианты</span></div>
+                <div><b>Домашний адрес</b><span class="mu">Начните вводить адрес — подскажу варианты</span></div>
             </div>
             <div class="addr-box">
                 <input type="text" id="home-addr" value="${S.customHome || ''}" placeholder="Например: Бескудниково, Электрозаводская, ВДНХ..." autocomplete="off">
@@ -634,6 +940,20 @@ const V = {
         </div>
     </div>
     <div class="stack">
+        <div class="card">
+            <div class="row">
+                <h2>Достижения</h2>
+                <button type="button" class="link" data-a="open-all-rewards">Показать все</button>
+            </div>
+            <div class="rewards-grid">
+                ${visibleRewards.map(r => `<div class="reward-tile" tabindex="0">
+                    <div class="reward-sq">${rewardSvg(r.kind)}</div>
+                    <span class="reward-title">${r.title}</span>
+                    <button type="button" class="reward-info-btn" aria-label="Пояснение к достижению">i</button>
+                    <div class="reward-popover">${r.tip}</div>
+                </div>`).join('')}
+            </div>
+        </div>
         <div class="card">
             <h2 style="margin-bottom:14px">Демо-режим</h2>
             <div class="dm" style="display:grid; gap:12px;">${demo()}</div>
@@ -647,18 +967,44 @@ const V = {
 function renderNotifsModal() {
     const box = $('#nc');
     if (!box) return;
+    const ordered = S.notifs.slice().sort((a, b) => (b.kind === 'staff' ? 1 : 0) - (a.kind === 'staff' ? 1 : 0));
+
+    if (S.allRewardsOpen) {
+        box.innerHTML = `
+          <div class="row">
+            <div>
+              <h2>Все достижения</h2>
+              <span class="mu" style="font-size:12px;">Наведите или нажмите на «i» в углу иконки, чтобы прочитать пояснение</span>
+            </div>
+            <button type="button" class="ghost" data-a="close-notifs">✕</button>
+          </div>
+          <div class="modal-rewards-grid">
+            ${REWARDS.map(r => `<div class="reward-tile" tabindex="0">
+              <div class="reward-sq">${rewardSvg(r.kind)}</div>
+              <span class="reward-title">${r.title}</span>
+              <button type="button" class="reward-info-btn" aria-label="Пояснение к достижению">i</button>
+              <div class="reward-popover">${r.tip}</div>
+            </div>`).join('')}
+          </div>
+          <div class="row" style="gap:10px; margin-top:14px;">
+            <button type="button" class="btn sm" data-a="close-notifs" style="width:100%;">Закрыть</button>
+          </div>
+        `;
+        return;
+    }
+
     box.innerHTML = `
       <div class="row">
         <div>
           <h2>Уведомления</h2>
-          <span class="mu" style="font-size:12px;">Временные напоминания о лабах и сообщения старосты / админа</span>
+          <span class="mu" style="font-size:12px;">Сообщения старосты сверху, ниже — напоминания о работах</span>
         </div>
         <button type="button" class="ghost" data-a="close-notifs">✕</button>
       </div>
       <div class="notif-list">
-        ${S.notifs.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : ''} ${n.unread ? 'unread' : ''}">
+        ${ordered.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : 'staff'} ${n.unread ? 'unread' : ''}">
           <div class="notif-meta">
-            <em class="bd ${n.kind === 'lab' ? 'w' : 'ok'}">${n.kind === 'lab' ? 'Лабораторная' : 'Группа / Админ'}</em>
+            <em class="bd ${n.kind === 'lab' ? 'w' : 'ok'}">${n.kind === 'lab' ? 'Задание' : 'От старосты'}</em>
             <span>${n.time}</span>
           </div>
           <b style="font-size:14px;">${n.title}</b>
@@ -674,7 +1020,9 @@ function renderNotifsModal() {
 
 function respond(q) {
     q = q.toLowerCase();
-    const off = S.off, cp = off ? 'ЛК: копия от 28.11' : 'ЛК: расписание', sd = off ? 'СДО: копия от 28.11' : 'СДО: дедлайны';
+    const off = S.off;
+    const cp = off ? 'Копия расписания' : 'Расписание университета';
+    const sd = off ? 'Копия заданий' : 'План заданий';
     const camp = getCampus(), baseWay = baseTravelMins(), minsWay = travelMins();
 
     const mentionedCampus = CAMPUSES.find(c =>
@@ -691,64 +1039,68 @@ function respond(q) {
         const bMins = target.id === camp.id ? baseWay : 30;
         const tMins = bMins + SAFETY_BUFFER;
         return {
-            t: `Дорога от ${fromLabel()} до ${target.dat} (${target.addr}, ${target.metro}) занимает около ${bMins} мин (по данным карт), с учётом запаса — итого ${tMins} мин.`,
-            src: ['Яндекс.Карты'],
+            t: `Дорога от ${fromLabel()} до ${target.dat} (${target.addr}, ${target.metro}) занимает около ${bMins} мин, с запасом ${SAFETY_BUFFER} мин — всего ${tMins} мин.`,
+            src: ['Навигация и карты'],
             conf: 91,
-            act: ['tab', 'nav', 'Открыть Яндекс.Карты']
+            act: ['tab', 'nav', 'Открыть навигацию']
         };
     }
 
     if (/встав|будил|подъ|выход|выйти/.test(q)) {
         const w = wakeInfo();
-        if (!w) return { t: 'На завтра пар в расписании нет — будильник не нужен.', src: [cp], conf: off ? 60 : 95 };
+        if (!w) return { t: 'На завтра занятий в расписании нет.', src: [cp], conf: off ? 60 : 95 };
         return {
-            t: `Завтра первая пара — «${w.p.t}» в ${w.p.s}. Дорога занимает ${w.minsWay} мин с запасом + ${w.res} мин резерв${off ? ' (увеличен)' : ''}. Выходи в ${fmt(w.dep)}, вставай в ${fmt(w.up)}.`,
-            src: [cp, 'Яндекс.Карты'],
-            conf: off ? 61 : 87,
-            act: ['alarm', fmt(w.up), 'Поставить будильник на ' + fmt(w.up)]
+            t: `Завтра первое занятие — «${w.p.t}» в ${w.p.s}. С учётом дороги (${w.minsWay} мин) и резерва (${w.res} мин) с округлением кратно 5 минутам в меньшую сторону: выход в ${fmt(w.dep)}, подъём в ${fmt(w.up)}.`,
+            src: [cp, 'Навигация'],
+            conf: off ? 61 : 89,
+            act: ['alarm', fmt(w.up), 'Напомнить о подъёме в ' + fmt(w.up)]
         };
     }
-    if (/лаб|задан|дедлайн|срок/.test(q)) {
+    if (/лаб|задан|дедлайн|срок|работ/.test(q)) {
         const k = ranked()[0], p = prio(k);
         return {
-            t: `«${k.t}» (${k.c}) — срок: ${dlT(k).toLowerCase()}. По оценкам ${k.n} студентов сложность ${k.d.toFixed(1)} из 5, нужно около ${est(k)} ч. Начни не позже: ${p.start}.`,
-            src: [sd, 'Отзывы студентов'],
+            t: `«${k.t}» (${k.c}) — срок: ${dlT(k).toLowerCase()}. Оценка трудоёмкости ~${est(k)} ч (сложность ${k.d.toFixed(1)} из 5, коэф. ${subjectCoeff(k).toFixed(2)}×). Начать не позже: ${p.start}.`,
+            src: [sd, 'Оценки трудоёмкости'],
             conf: off ? 58 : 88
         };
     }
     if (/аудитор|где/.test(q)) {
         return {
-            t: `В расписании ЛК указан только номер аудитории. В навигации у тебя выбран корпус «${camp.name}» (${camp.addr}) — дорога от ${fromLabel()} займёт ${minsWay} мин.`,
+            t: `В расписании указаны аудитории занятий; выбран корпус «${camp.name}» (${camp.addr}). Время в пути от ${fromLabel()} — ${minsWay} мин.`,
             src: [cp, 'Навигация'],
             nd: 1,
-            act: ['ask2', '', 'Спросить старосту']
+            act: ['ask2', '', 'Уточнить у старосты']
         };
     }
     if (/перенос|отмен|изменен/.test(q)) {
         const c = S.ev.filter(x => x.st);
-        return c.length ? { t: 'Изменения: ' + c.map(x => `«${x.t}» ${DAYS[x.d][0]} — ${x.st === 'x' ? 'отменена' : 'в ' + x.s}`).join('; ') + '.', src: ['Староста'], conf: 96 }
-            : { t: 'Переносов нет.' + (off ? ' Но ЛК недоступен.' : ''), src: [cp], conf: off ? 55 : 90 };
+        return c.length ? { t: 'Изменения: ' + c.map(x => `«${x.t}» (${DAYS[x.d][0]}) — ${x.st === 'x' ? 'отменено' : 'начало в ' + x.s}`).join('; ') + '.', src: ['Староста'], conf: 96 }
+            : { t: 'Переносов и отмен не зафиксировано.' + (off ? ' Режим ограниченного доступа активен.' : ''), src: [cp], conf: off ? 55 : 90 };
     }
-    return { t: 'Не нашёл ответа в подключённых источниках. Могу подсказать время подъёма, путь до корпуса, сроки лабораторных и переносы пар.', src: [], nd: 1 };
+    return { t: 'Могу подсказать время подъёма и выхода, маршрут до корпуса, приоритет заданий и актуальные изменения в расписании.', src: [], nd: 1 };
 }
 
 function ask(q) {
     q = q.trim();
     if (!q) return;
     S.msgs.push({ u: 1, t: q.replace(/</g, '&lt;') });
-    S.msgs.push(Object.assign({ u: 0 }, respond(q)));
+    setBotReply(respond(q));
     render();
 }
 
 function addEv() {
     const t = $('#f-t').value.trim(), s = $('#f-s').value, e = $('#f-e').value, er = $('#f-err');
-    const wd = weekdayForDate(S.monthIdx, S.selectedDayNum);
-    const wBucket = weekBucketForDate(S.monthIdx, S.selectedDayNum);
-    if (!t) { er.textContent = 'Введи название события.'; return }
-    if (!s || !e || e <= s) { er.textContent = 'Время окончания должно быть позже начала.'; return }
+    const m = MONTHS[S.monthIdx] || MONTHS[0];
+    const safeDay = Math.min(S.selectedDayNum, m.totalDays);
+    const wd = weekdayForDate(S.monthIdx, safeDay);
+    const wBucket = weekBucketForDate(S.monthIdx, safeDay);
+    const iso = formatDateIso(S.monthIdx, safeDay);
+
+    if (!t) { er.textContent = 'Введите название события.'; return; }
+    if (!s || !e || e <= s) { er.textContent = 'Время окончания должно быть позже начала.'; return; }
     const c = S.ev.find(x => x.d === wd && x.w === wBucket && x.st !== 'x' && s < x.e && e > x.s);
-    if (c && !S.force) { S.force = 1; er.textContent = 'Пересекается с «' + c.t + '». Нажми ещё раз, чтобы добавить.'; return }
-    const n = E(wd, s, e, t, '', 'own', wBucket);
+    if (c && !S.force) { S.force = 1; er.textContent = 'Пересекается с «' + c.t + '». Нажмите ещё раз, чтобы добавить.'; return; }
+    const n = E(wd, s, e, t, '', 'own', wBucket, iso);
     n.rep = $('#f-r').value;
     S.ev.push(n);
     S.form = false;
@@ -764,6 +1116,7 @@ function geo() {
         if (!navigator.geolocation) throw 0;
         navigator.geolocation.getCurrentPosition(pos => {
             S.dormId = 'geo';
+            S.mapWidgetMins = null;
             S.geoMins = 35;
             S.geoCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
             render();
@@ -809,8 +1162,8 @@ function auth(i) {
         authBox.hidden = false;
         c.innerHTML = `<div class="logo" style="justify-content:center; margin-bottom:24px;">${getLogoSvg()}</div>
             <h1 style="text-align:center;">CampusTime</h1>
-            <p class="mu" style="text-align:center; margin-bottom:24px;">Расписание, дедлайны и дорога до корпусов Политеха в одном месте.</p>
-            <button class="btn" data-a="login">Войти через ЛК</button>`;
+            <p class="mu" style="text-align:center; margin-bottom:24px;">Расписание, сроки сдачи и дорога до корпусов университета в одном месте.</p>
+            <button class="btn" data-a="login">Войти через личный кабинет</button>`;
     } else {
         authBox.hidden = true;
         appBox.hidden = false;
@@ -825,7 +1178,7 @@ function auth(i) {
 }
 
 const A = {
-    login() { auth(0) },
+    login() { auth(0); },
     tour(v) {
         if (+v >= TOUR.length) {
             $('#tour-overlay').hidden = true;
@@ -851,12 +1204,20 @@ const A = {
         }
     },
     alerts() {
+        S.allRewardsOpen = false;
+        S.notifOpen = true;
+        $('#notif-overlay').hidden = false;
+        renderNotifsModal();
+    },
+    'open-all-rewards'() {
+        S.allRewardsOpen = true;
         S.notifOpen = true;
         $('#notif-overlay').hidden = false;
         renderNotifsModal();
     },
     'close-notifs'() {
         S.notifOpen = false;
+        S.allRewardsOpen = false;
         $('#notif-overlay').hidden = true;
     },
     'read-notifs'() {
@@ -865,13 +1226,34 @@ const A = {
         render();
         toast('Все уведомления отмечены прочитанными');
     },
-    reward(v) {
-        const item = REWARDS.find(r => r.id === v);
-        if (item) toast(item.msg);
-    },
     'graph-day'(v) {
         S.activeGraphDay = +v;
         render();
+    },
+    'sort-tasks'(v) {
+        S.taskSort = v;
+        render();
+    },
+    'cal-mode'(v) {
+        S.calMode = ['study', 'session', 'teacher'].includes(v) ? v : 'study';
+        if ((S.calMode === 'session' || S.calMode === 'teacher') && S.group) {
+            loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
+        } else {
+            render();
+        }
+    },
+    'pick-teacher'(v, b) {
+        S.selectedTeacher = b.value;
+        if (S.group) {
+            loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
+        } else {
+            render();
+        }
+    },
+    'sync-teacher'() {
+        if (S.group) {
+            loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
+        }
     },
     month(v) {
         const nextIdx = S.monthIdx + (+v);
@@ -880,8 +1262,11 @@ const A = {
             S.selectedDayNum = 1;
             S.force = 0;
             render();
+            if (S.group) {
+                loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, 1));
+            }
         } else {
-            toast('Доступны декабрь 2026 и январь 2027');
+            toast('Достигнут край доступного календаря');
         }
     },
     'pick-date'(v) {
@@ -889,30 +1274,89 @@ const A = {
         S.force = 0;
         render();
     },
-    form() { S.form = !S.form; S.force = 0; render() },
+    form() { S.form = !S.form; S.force = 0; render(); },
     add: addEv,
     geo,
-    off(v, b) { S.off = b.checked; render() },
-    mod(v, b) { S.role = b.checked ? 'm' : 's'; render() },
+    off(v, b) { S.off = b.checked; render(); },
+    mod(v, b) { S.role = b.checked ? 'm' : 's'; render(); },
     theme() {
         const r = document.documentElement, d = r.dataset.theme === 'dark' || (!r.dataset.theme && matchMedia('(prefers-color-scheme:dark)').matches);
         r.dataset.theme = d ? 'light' : 'dark';
         $('#logo-aside').innerHTML = getLogoSvg();
         if ($('#logo-mtop')) $('#logo-mtop').innerHTML = getLogoSvg();
     },
+    mv(v) {
+        const x = byId(v);
+        if (!x) return;
+        x.s = fmt(mins(x.s) + 60);
+        x.e = fmt(mins(x.e) + 60);
+        x.st = 'm';
+        render();
+        toast('Время занятия перенесено');
+    },
+    cx(v) {
+        const x = byId(v);
+        if (!x) return;
+        x.st = 'x';
+        render();
+        toast('Занятие отменено');
+    },
+    fb(v) {
+        const [taskId, verdict] = v.split(':');
+        const k = S.tasks.find(t => t.id == taskId);
+        if (!k) return;
 
-    mv(v) { const x = byId(v); x.s = fmt(mins(x.s) + 60); x.e = fmt(mins(x.e) + 60); x.st = 'm'; render(); toast('Пара перенесена') },
-    cx(v) { byId(v).st = 'x'; render(); toast('Пара отменена') },
-    fb(v) { const a = v.split(':'), k = S.tasks.find(t => t.id == a[0]); k.d = Math.max(1, Math.min(5, k.d + +a[1])); k.n++; render(); toast('Оценка учтена') },
-    ask(v) { ask(v) },
-    send() { ask($('#q').value) },
-    alarm(v) { toast('Будильник на ' + v + ' поставлен') },
-    ask2() { toast('Вопрос отправлен старосте') },
-    dorm(v, b) { S.dormId = b.value; render(); },
-    campus(v, b) { S.campusId = b.value; render(); },
+        const deltaMap = { easier: -0.5, expected: 0, harder: 0.5 };
+        const factorMap = { easier: 0.85, expected: 1.0, harder: 1.25 };
+        const labelMap = { easier: 'Было легче', expected: 'Как ожидал', harder: 'Было сложнее' };
+
+        const dDiff = deltaMap[verdict] ?? 0;
+        const mult = factorMap[verdict] ?? 1.0;
+
+        k.d = Math.max(1, Math.min(5, Number((k.d + dDiff).toFixed(1))));
+        k.n++;
+        k.lastFeedback = verdict;
+
+        const prevCoeff = S.subjectMultipliers[k.c] || 1.0;
+        const nextCoeff = Math.max(0.6, Math.min(1.8, Number((prevCoeff * 0.7 + mult * 0.3).toFixed(2))));
+        S.subjectMultipliers[k.c] = nextCoeff;
+
+        const newEst = est(k);
+        const p = prio(k);
+        const reply = `Учёл отметку «${labelMap[verdict]}» для «${k.t}» (${k.c}). Коэффициент предмета: ${nextCoeff.toFixed(2)}×, новая оценка: ~${newEst} ч. Начать не позже: ${p.start}.`;
+        setBotReply({ t: reply, src: ['Оценки заданий', 'Планировщик'], conf: 92 });
+
+        render();
+        toast(`Оценка обновлена (${labelMap[verdict]}): ~${newEst} ч`);
+    },
+    ask(v) { ask(v); },
+    send() { ask($('#q').value); },
+    alarm(v) { toast('Напоминание на ' + v + ' установлено'); },
+    ask2() { toast('Сообщение отправлено старосте'); },
+    dorm(v, b) {
+        S.dormId = b.value;
+        S.mapWidgetMins = null;
+        render();
+    },
+    campus(v, b) {
+        S.campusId = b.value;
+        S.mapWidgetMins = null;
+        render();
+    },
+    'apply-map-mins'() {
+        const inp = $('#map-custom-mins');
+        const val = inp ? parseInt(inp.value, 10) : NaN;
+        if (!Number.isFinite(val) || val < 1 || val > 240) {
+            toast('Введите время маршрута от 1 до 240 минут');
+            return;
+        }
+        S.mapWidgetMins = val;
+        render();
+        toast(`Время маршрута по карте применено: ${val} мин (+${SAFETY_BUFFER} мин запас)`);
+    },
     'load-group'() {
         const input = document.getElementById('group-input');
-        if (input) loadSchedule(input.value.trim());
+        if (input) loadSchedule(input.value.trim(), S.calMode);
     },
     'pick-avatar'() {
         const inp = $('#avatar-file');
@@ -922,6 +1366,7 @@ const A = {
         S.customHome = v;
         S.addrQuery = v;
         S.dormId = 'home';
+        S.mapWidgetMins = null;
         S.showSuggest = false;
         render();
         toast('Адрес выбран и применён в Навигации');
@@ -931,6 +1376,7 @@ const A = {
         if (input) {
             S.customHome = input.value.trim();
             S.addrQuery = S.customHome;
+            S.mapWidgetMins = null;
             S.showSuggest = false;
             if (S.customHome) {
                 S.dormId = 'home';
@@ -946,6 +1392,7 @@ const A = {
 document.addEventListener('click', e => {
     if (e.target.id === 'notif-overlay') {
         S.notifOpen = false;
+        S.allRewardsOpen = false;
         $('#notif-overlay').hidden = true;
         return;
     }
@@ -1007,6 +1454,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && S.notifOpen) {
         S.notifOpen = false;
+        S.allRewardsOpen = false;
         $('#notif-overlay').hidden = true;
     }
     if (e.key === 'Enter' && e.target.id === 'q') ask(e.target.value);
@@ -1032,11 +1480,11 @@ function render(isTabChange = false) {
             view.classList.add('animate-tab');
         }
 
-        document.querySelectorAll('.dm').forEach(d => { if (!d.children.length) d.innerHTML = demo() });
+        document.querySelectorAll('.dm').forEach(d => { if (!d.children.length) d.innerHTML = demo(); });
         document.querySelectorAll('.off').forEach(c => c.checked = S.off);
         document.querySelectorAll('.mod2').forEach(c => c.checked = S.role === 'm');
         $('#bn').hidden = !S.off;
-        if (S.tab === 'ai') { const l = $('#log'); l.scrollTop = l.scrollHeight }
+        if (S.tab === 'ai') { const l = $('#log'); l.scrollTop = l.scrollHeight; }
     } catch (e) {
         console.error("Ошибка рендера:", e);
         $('#view').innerHTML = `<div class="card"><h2>Что-то пошло не так :(</h2><p class="mu">Попробуйте обновить страницу.</p><pre style="font-size:10px; color:red; margin-top:10px;">${e.message}</pre></div>`;

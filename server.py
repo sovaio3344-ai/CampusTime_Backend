@@ -3,10 +3,8 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from mospolytech_api.api import API
 from mospolytech_api.schedule import Schedule
-from datetime import datetime
-import traceback
+from datetime import datetime, timedelta
 
-# Эта строчка говорит Flask, что файлы сайта (html, css, js) лежат в этой же папке
 app = Flask(__name__, static_folder=".", static_url_path="")
 CORS(app)
 
@@ -25,101 +23,273 @@ def add_utf8_charset(response):
     return response
 
 
-# Когда кто-то заходит на сайт, отдаем index.html
 @app.route("/")
 def index():
     return app.send_static_file("index.html")
 
 
+def _parse_date(date_str):
+    if not date_str:
+        return datetime.now().date()
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(date_str.strip(), fmt).date()
+        except ValueError:
+            continue
+    return datetime.now().date()
+
+
+def _extract_teachers(raw_schedule):
+    teachers = set()
+    for day_list in raw_schedule.get("schedule", []):
+        for lesson_item in day_list:
+            subj = lesson_item.get("subject") or {}
+            for t in subj.get("teachers") or []:
+                name = (t.get("name") or "").strip()
+                if name:
+                    teachers.add(name)
+    return sorted(teachers)
+
+
+def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
+    date_dot = target_date.strftime("%d.%m.%Y")
+    day_data = sch.get_day(date_dot)
+    slots = []
+    seen = set()
+    t_query = (teacher_filter or "").strip().lower()
+
+    for lesson_item in day_data.get("day", []):
+        subject = lesson_item.get("subject")
+        if not subject:
+            continue
+        t_names = [
+            (t.get("name") or "").strip()
+            for t in (subject.get("teachers") or [])
+            if (t.get("name") or "").strip()
+        ]
+        if t_query and not any(t_query in name.lower() for name in t_names):
+            continue
+
+        title = subject.get("title", "Без названия")
+        lesson_type = subject.get("type", "")
+        rooms = subject.get("rooms", [])
+        time_arr = lesson_item.get("time", ["", ""])
+        time_str = f"{time_arr[0]}-{time_arr[1]}" if len(time_arr) == 2 else ""
+
+        teacher_label = f" · {', '.join(t_names)}" if t_names else ""
+        key = (title, time_str, lesson_type, teacher_label)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        slots.append(
+            {
+                "subject": f"{title}{teacher_label}",
+                "type": lesson_type,
+                "time": time_str,
+                "audience": rooms,
+                "teachers": t_names,
+            }
+        )
+    return slots
+
+
+def _build_range_days(raw_schedule, mode, start_date, teacher_filter=""):
+    sch = Schedule(raw_schedule)
+    dates_bounds = raw_schedule.get("dates") or []
+    teachers_list = _extract_teachers(raw_schedule)
+
+    end_date = start_date + timedelta(days=90)
+    if len(dates_bounds) == 2:
+        try:
+            parsed_end = datetime.strptime(dates_bounds[1], "%d.%m.%Y").date()
+            if parsed_end > start_date:
+                end_date = parsed_end
+        except ValueError:
+            pass
+
+    max_horizon = start_date + timedelta(days=180)
+    if end_date > max_horizon:
+        end_date = max_horizon
+
+    days_map = {}
+    cursor = start_date
+    while cursor <= end_date:
+        iso_key = cursor.isoformat()
+        lessons = _extract_lessons_for_date(sch, cursor, teacher_filter=teacher_filter)
+        if lessons:
+            days_map[iso_key] = lessons
+        cursor += timedelta(days=1)
+
+    grid = [[] for _ in range(7)]
+    for idx in range(7):
+        d = start_date + timedelta(days=idx)
+        for item in days_map.get(d.isoformat(), []):
+            grid[idx].append([item])
+
+    return {
+        "group": raw_schedule.get("group", ""),
+        "mode": mode,
+        "is_session": mode == "session",
+        "teachers": teachers_list,
+        "from": start_date.isoformat(),
+        "to": end_date.isoformat(),
+        "days": days_map,
+        "grid": grid,
+    }
+
+
+def _fallback_payload(group, mode, start_date, teacher_filter=""):
+    end_date = start_date + timedelta(days=60)
+    days_map = {}
+    sample_teachers = ["Иванов А.С.", "Смирнова Е.В.", "Соколов Д.И."]
+    cursor = start_date
+    while cursor <= end_date:
+        wd = cursor.weekday()
+        iso_key = cursor.isoformat()
+        if mode == "session":
+            if wd == 1:
+                days_map[iso_key] = [
+                    {
+                        "subject": "Экзамен · Математический анализ",
+                        "type": "Exam",
+                        "time": "10:00-12:00",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    }
+                ]
+            elif wd == 4:
+                days_map[iso_key] = [
+                    {
+                        "subject": "Зачёт · Программирование",
+                        "type": "Test",
+                        "time": "11:00-12:30",
+                        "audience": ["412"],
+                        "teachers": [sample_teachers[1]],
+                    }
+                ]
+        elif mode == "teacher":
+            chosen_teacher = teacher_filter or sample_teachers[0]
+            if wd in (0, 2, 4):
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Занятие · {chosen_teacher}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["412"],
+                        "teachers": [chosen_teacher],
+                    }
+                ]
+        else:
+            if wd == 0:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Программирование · {sample_teachers[1]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["412"],
+                        "teachers": [sample_teachers[1]],
+                    }
+                ]
+            elif wd == 1:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ · {sample_teachers[0]}",
+                        "type": "Lecture",
+                        "time": "09:00-10:30",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    },
+                    {
+                        "subject": f"Введение в проектную деятельность · {sample_teachers[2]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["508"],
+                        "teachers": [sample_teachers[2]],
+                    },
+                ]
+            elif wd == 2:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ · {sample_teachers[0]}",
+                        "type": "Practice",
+                        "time": "12:20-13:50",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    }
+                ]
+            elif wd == 3:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ · {sample_teachers[0]}",
+                        "type": "Lecture",
+                        "time": "09:00-10:30",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    },
+                    {
+                        "subject": f"Программирование · {sample_teachers[1]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["412"],
+                        "teachers": [sample_teachers[1]],
+                    },
+                ]
+            elif wd == 4:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Офисные приложения · {sample_teachers[2]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["301"],
+                        "teachers": [sample_teachers[2]],
+                    }
+                ]
+        cursor += timedelta(days=1)
+
+    grid = [[] for _ in range(7)]
+    for idx in range(7):
+        d = start_date + timedelta(days=idx)
+        for item in days_map.get(d.isoformat(), []):
+            grid[idx].append([item])
+
+    return {
+        "group": group,
+        "mode": mode,
+        "is_session": mode == "session",
+        "teachers": sample_teachers,
+        "from": start_date.isoformat(),
+        "to": end_date.isoformat(),
+        "days": days_map,
+        "grid": grid,
+        "fallback": True,
+    }
+
+
 @app.route("/schedule")
 def get_schedule():
-    group = request.args.get("group")
+    group = request.args.get("group", "").strip()
     if not group:
         return jsonify({"error": "No group specified"}), 400
 
-    print(f"--> Запрос. Группа: {group}.")
+    mode = request.args.get("mode", "study").strip().lower()
+    if mode not in ("study", "session", "teacher"):
+        mode = "study"
+    is_session = mode == "session"
+    teacher_filter = request.args.get("teacher", "").strip()
+    start_date = _parse_date(request.args.get("date"))
 
     try:
-        raw_schedule = api.get_schedule(group=group, is_session=False)
-        sch = Schedule(raw_schedule)
-        today_str = datetime.now().strftime("%d.%m.%Y")
-        week_data = sch.get_week(today_str)
-
-        new_grid = [[] for _ in range(7)]
-
-        for day_idx, day_obj in enumerate(week_data.get("week", [])):
-            if day_idx >= 7:
-                break
-
-            for lesson_item in day_obj.get("day", []):
-                subject = lesson_item.get("subject")
-                if subject:
-                    time_arr = lesson_item.get("time", ["", ""])
-                    time_str = (
-                        f"{time_arr[0]}-{time_arr[1]}" if len(time_arr) == 2 else ""
-                    )
-
-                    is_duplicate = False
-                    for existing_slot in new_grid[day_idx]:
-                        if (
-                            existing_slot[0]["subject"] == subject.get("title")
-                            and existing_slot[0]["time"] == time_str
-                        ):
-                            is_duplicate = True
-                            break
-
-                    if not is_duplicate:
-                        new_grid[day_idx].append(
-                            [
-                                {
-                                    "subject": subject.get("title", "Без названия"),
-                                    "time": time_str,
-                                    "audience": subject.get("rooms", []),
-                                }
-                            ]
-                        )
-
-        return jsonify({"grid": new_grid})
-
+        raw_schedule = api.get_schedule(group=group, is_session=is_session)
+        payload = _build_range_days(
+            raw_schedule, mode, start_date, teacher_filter=teacher_filter
+        )
+        return jsonify(payload)
     except Exception as e:
-        print(f"!!! ОШИБКА: {e}")
-        mock_schedule = {
-            "grid": [
-                [
-                    [],
-                    [
-                        {
-                            "subject": "Программирование",
-                            "time": "10:40-12:10",
-                            "audience": ["101"],
-                        }
-                    ],
-                ],
-                [
-                    [
-                        {
-                            "subject": "Математический анализ",
-                            "time": "09:00-10:30",
-                            "audience": ["305"],
-                        }
-                    ]
-                ],
-                [
-                    [],
-                    [],
-                    [
-                        {
-                            "subject": "Иностранный язык",
-                            "time": "14:00-15:30",
-                            "audience": ["410"],
-                        }
-                    ],
-                ],
-                [[{"subject": "Физика", "time": "14:00-15:30", "audience": ["777"]}]],
-                [],
-            ]
-        }
-        return jsonify(mock_schedule)
+        print(f"!!! ОШИБКА API расписания: {e}")
+        return jsonify(
+            _fallback_payload(group, mode, start_date, teacher_filter=teacher_filter)
+        )
 
 
 if __name__ == "__main__":
