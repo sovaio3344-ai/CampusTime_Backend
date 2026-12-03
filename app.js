@@ -203,8 +203,10 @@ function getDayGreeting(hour = new Date().getHours()) {
 const S = {
     tab: 'home',
     calMode: 'study', // 'study' | 'session' | 'teacher'
-    selectedTeacher: 'Иванов А.С.',
-    knownTeachers: ['Иванов А.С.', 'Смирнова Е.В.', 'Соколов Д.И.'],
+    teacherInput: '',
+    selectedTeacher: '',
+    showTeacherSuggest: false,
+    knownTeachers: [],
     taskSort: 'prio', // 'prio' | 'deadline' | 'diff' | 'hours'
     monthIdx: 0,
     selectedDayNum: 2,
@@ -239,18 +241,18 @@ const S = {
     remoteSessionDays: {},
     remoteTeacherDays: {},
     ev: [
-        E(0, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0),
-        E(1, '09:00', '10:30', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
-        E(1, '10:40', '12:10', 'Введение в проектную деятельность · Соколов Д.И.', 'ауд. 508', 'pair', 0),
-        E(2, '12:20', '13:50', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
-        E(3, '09:00', '10:30', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
-        E(3, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0),
-        E(3, '14:00', '15:30', 'Физика · Соколов Д.И.', 'ауд. 210', 'pair', 0),
-        E(4, '10:40', '12:10', 'Офисные приложения · Соколов Д.И.', 'ауд. 301', 'pair', 0),
-        E(4, '12:20', '13:50', 'Физика · Соколов Д.И.', 'ауд. 210', 'pair', 0),
-        E(1, '10:40', '12:10', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 1),
-        E(3, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 1),
-        E(4, '12:20', '13:50', 'Физика · Соколов Д.И.', 'ауд. 210', 'pair', 1)
+        E(0, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
+        E(1, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
+        E(1, '10:40', '12:10', 'Введение в проектную деятельность', 'ауд. 508', 'pair', 0),
+        E(2, '12:20', '13:50', 'Математический анализ', 'ауд. 305', 'pair', 0),
+        E(3, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
+        E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
+        E(3, '14:00', '15:30', 'Физика', 'ауд. 210', 'pair', 0),
+        E(4, '10:40', '12:10', 'Офисные приложения', 'ауд. 301', 'pair', 0),
+        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 0),
+        E(1, '10:40', '12:10', 'Математический анализ', 'ауд. 305', 'pair', 1),
+        E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 1),
+        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 1)
     ],
     sessionEv: [
         E(1, '10:00', '12:00', 'Экзамен · Математический анализ', 'ауд. 305', 'pair', 0),
@@ -334,6 +336,12 @@ function weekBucketForDate(monthIdx, dayNum) {
     return Math.min(1, Math.floor(slot / 7) + (monthIdx > 0 ? 1 : 0));
 }
 
+function filteredTeachers() {
+    const q = (S.teacherInput || S.selectedTeacher || '').trim().toLowerCase();
+    if (!q) return S.knownTeachers.slice(0, 8);
+    return S.knownTeachers.filter(name => name.toLowerCase().includes(q)).slice(0, 8);
+}
+
 function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
     const iso = formatDateIso(monthIdx, dayNum);
     const remoteMap = mode === 'session'
@@ -365,8 +373,9 @@ function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
 
     const wd = weekdayForDate(monthIdx, dayNum);
     if (mode === 'teacher') {
-        const needle = (S.selectedTeacher || '').toLowerCase();
-        return sorted(S.ev.filter(x => x.d === wd && x.k === 'pair' && (!needle || x.t.toLowerCase().includes(needle))));
+        const needle = (S.selectedTeacher || S.teacherInput || '').trim().toLowerCase();
+        if (!needle) return [];
+        return sorted(S.ev.filter(x => x.d === wd && x.k === 'pair' && x.t.toLowerCase().includes(needle)));
     }
     if (mode === 'session') {
         const baseSess = S.sessionEv.filter(x => x.d === wd);
@@ -377,33 +386,34 @@ function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
     return sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
 }
 
-async function loadSchedule(group, mode = S.calMode, startDateStr = '') {
-    if (!group) {
-        toast('Введите номер группы');
+async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherOverride = '') {
+    const grp = (group || S.group || '').trim();
+    const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
+    if (!grp && !tQuery) {
+        toast('Введите номер группы или ФИО преподавателя');
         return;
     }
+
     const modeLabel = mode === 'session'
         ? 'расписания сессии'
         : mode === 'teacher'
-            ? `расписания преподавателя (${S.selectedTeacher})`
+            ? (tQuery ? `расписания преподавателя (${tQuery})` : 'списка преподавателей')
             : 'расписания занятий';
-    toast(`Загрузка ${modeLabel} для ${group}...`);
+    toast(`Загрузка ${modeLabel}...`);
+
     try {
         const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
-        const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(S.selectedTeacher)}` : '';
-        const url = `/schedule?group=${encodeURIComponent(group)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
+        const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
+        const url = `/schedule?group=${encodeURIComponent(grp)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
         const response = await fetch(url);
-        if (!response.ok) throw new Error('Группа не найдена');
+        if (!response.ok) throw new Error('Ошибка загрузки расписания');
         const data = await response.json();
 
         if (Array.isArray(data.teachers) && data.teachers.length) {
             S.knownTeachers = data.teachers;
-            if (!S.knownTeachers.includes(S.selectedTeacher)) {
-                S.selectedTeacher = S.knownTeachers[0];
-            }
         }
 
-        let totalDaysLoaded = 0;
+        const totalDaysLoaded = data && data.days && typeof data.days === 'object' ? Object.keys(data.days).length : 0;
         if (data && data.days && typeof data.days === 'object') {
             if (mode === 'session') {
                 S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
@@ -412,7 +422,6 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '') {
             } else {
                 S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
             }
-            totalDaysLoaded = Object.keys(data.days).length;
         }
 
         if (mode === 'study' && data && Array.isArray(data.grid)) {
@@ -432,14 +441,14 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '') {
             });
         }
 
-        S.group = group;
+        if (grp) S.group = grp;
         toast(totalDaysLoaded === 0
-            ? `На выбранный период (${modeLabel}) записей не найдено`
-            : `Загружено дней: ${totalDaysLoaded} (${modeLabel})`);
+            ? `Записей для «${modeLabel}» не найдено`
+            : `Загружено дней: ${totalDaysLoaded}`);
         render();
     } catch (error) {
         console.error(error);
-        toast(`Не удалось получить ответ сервера для ${group}. Используются локальные данные.`);
+        toast('Не удалось получить данные с сервера.');
         render();
     }
 }
@@ -575,7 +584,6 @@ function wakeInfo() {
     return { p, baseWay, minsWay, res, dep, up };
 }
 
-// Лёгкий читаемый график нагрузки без лишнего шума
 function renderLightWorkloadChart(hoursList, activeIdx) {
     const maxHours = Math.max(6, ...hoursList);
     const activeHrs = hoursList[activeIdx] ?? hoursList[2];
@@ -600,7 +608,6 @@ function renderLightWorkloadChart(hoursList, activeIdx) {
     </div>`;
 }
 
-// Крупная минималистичная статистика роста ученика в 1 прямоугольнике (по 2 диаграммы в строке)
 function renderStudentGrowthStats() {
     const feedbackCount = S.tasks.reduce((acc, t) => acc + Math.max(0, (t.n || 0) - 35), 0);
     const skillGrowthPct = Math.min(96, 68 + feedbackCount * 4);
@@ -772,6 +779,7 @@ ${renderStudentGrowthStats()}`;
         const prepMins = 40;
         const travelTotal = minsWay + (w ? w.res : 10);
         const pairMins = fp ? Math.max(45, mins(fp.e) - mins(fp.s)) : 90;
+        const tSuggestions = filteredTeachers();
 
         return `<div class="row" style="margin-bottom:18px; gap:10px;">
  <h1>Расписание</h1>
@@ -785,14 +793,11 @@ ${renderStudentGrowthStats()}`;
  </div>
 </div>
 
-${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-  <label style="font-size:13px; font-weight:600; color:var(--tx); display:flex; align-items:center; gap:10px; flex:1; min-width:220px;">
-    <span>Преподаватель:</span>
-    <select data-a="pick-teacher" style="flex:1;">
-      ${S.knownTeachers.map(t => `<option value="${t}" ${S.selectedTeacher === t ? 'selected' : ''}>${t}</option>`).join('')}
-    </select>
-  </label>
-  <button type="button" class="ghost" data-a="sync-teacher">Обновить из API</button>
+${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
+  <div class="addr-box">
+    <input type="text" id="teacher-input" value="${S.teacherInput || S.selectedTeacher || ''}" placeholder="Введите ФИО преподавателя — появятся подсказки" autocomplete="off">
+    ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(name => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${name}"><span>${name}</span><small>Выбрать</small></button>`).join('')}</div>` : ''}
+  </div>
 </div>` : ''}
 
 ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="margin-top:0"><label>Название<input id="f-t" placeholder="Например, подготовка к экзамену"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div></div>` : ''}
@@ -974,7 +979,6 @@ function renderNotifsModal() {
           <div class="row">
             <div>
               <h2>Все достижения</h2>
-              <span class="mu" style="font-size:12px;">Наведите или нажмите на «i» в углу иконки, чтобы прочитать пояснение</span>
             </div>
             <button type="button" class="ghost" data-a="close-notifs">✕</button>
           </div>
@@ -1005,7 +1009,6 @@ function renderNotifsModal() {
         ${ordered.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : 'staff'} ${n.unread ? 'unread' : ''}">
           <div class="notif-meta">
             <em class="bd ${n.kind === 'lab' ? 'w' : 'ok'}">${n.kind === 'lab' ? 'Задание' : 'От старосты'}</em>
-            <span>${n.time}</span>
           </div>
           <b style="font-size:14px;">${n.title}</b>
           <span class="mu" style="font-size:13px;">${n.text}</span>
@@ -1199,6 +1202,7 @@ const A = {
             if (v !== 'home') S.showWelcomeBadge = false;
             S.tab = v;
             S.showSuggest = false;
+            S.showTeacherSuggest = false;
             render(true);
             scrollTo(0, 0);
         }
@@ -1236,24 +1240,19 @@ const A = {
     },
     'cal-mode'(v) {
         S.calMode = ['study', 'session', 'teacher'].includes(v) ? v : 'study';
+        S.showTeacherSuggest = S.calMode === 'teacher';
         if ((S.calMode === 'session' || S.calMode === 'teacher') && S.group) {
             loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
         } else {
             render();
         }
     },
-    'pick-teacher'(v, b) {
-        S.selectedTeacher = b.value;
-        if (S.group) {
-            loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
-        } else {
-            render();
-        }
-    },
-    'sync-teacher'() {
-        if (S.group) {
-            loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
-        }
+    'pick-teacher-item'(v) {
+        S.selectedTeacher = v;
+        S.teacherInput = v;
+        S.showTeacherSuggest = false;
+        const dateStr = formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays));
+        loadSchedule(S.group, 'teacher', dateStr, v);
     },
     month(v) {
         const nextIdx = S.monthIdx + (+v);
@@ -1356,7 +1355,12 @@ const A = {
     },
     'load-group'() {
         const input = document.getElementById('group-input');
-        if (input) loadSchedule(input.value.trim(), S.calMode);
+        const grp = input ? input.value.trim() : S.group;
+        if (!grp) { toast('Введите номер группы'); return; }
+        S.group = grp;
+        const dateStr = formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays));
+        loadSchedule(grp, 'study', dateStr);
+        loadSchedule(grp, 'teacher', dateStr, S.selectedTeacher || S.teacherInput || '');
     },
     'pick-avatar'() {
         const inp = $('#avatar-file');
@@ -1398,10 +1402,17 @@ document.addEventListener('click', e => {
     }
     const b = e.target.closest('[data-a]');
     if (!b || b.tagName === 'SELECT' || b.type === 'checkbox') {
-        if (!e.target.closest('.addr-box') && S.showSuggest) {
-            S.showSuggest = false;
-            const list = $('#addr-suggest');
-            if (list) list.remove();
+        if (!e.target.closest('.addr-box')) {
+            if (S.showSuggest) {
+                S.showSuggest = false;
+                const list = $('#addr-suggest');
+                if (list) list.remove();
+            }
+            if (S.showTeacherSuggest) {
+                S.showTeacherSuggest = false;
+                const tList = $('#teacher-suggest');
+                if (tList) tList.remove();
+            }
         }
         return;
     }
@@ -1421,6 +1432,17 @@ document.addEventListener('input', e => {
             const len = freshInput.value.length;
             freshInput.setSelectionRange(len, len);
         }
+    } else if (e.target.id === 'teacher-input') {
+        S.teacherInput = e.target.value;
+        S.selectedTeacher = e.target.value;
+        S.showTeacherSuggest = true;
+        render();
+        const freshTeacher = $('#teacher-input');
+        if (freshTeacher) {
+            freshTeacher.focus();
+            const len = freshTeacher.value.length;
+            freshTeacher.setSelectionRange(len, len);
+        }
     }
 });
 
@@ -1430,6 +1452,11 @@ document.addEventListener('focusin', e => {
         render();
         const freshInput = $('#home-addr');
         if (freshInput) freshInput.focus();
+    } else if (e.target.id === 'teacher-input' && !S.showTeacherSuggest) {
+        S.showTeacherSuggest = true;
+        render();
+        const freshTeacher = $('#teacher-input');
+        if (freshTeacher) freshTeacher.focus();
     }
 });
 

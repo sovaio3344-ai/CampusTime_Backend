@@ -269,26 +269,35 @@ def _fallback_payload(group, mode, start_date, teacher_filter=""):
 @app.route("/schedule")
 def get_schedule():
     group = request.args.get("group", "").strip()
-    if not group:
-        return jsonify({"error": "No group specified"}), 400
+    teacher_query = request.args.get("teacher", "").strip()
+    if not group and not teacher_query:
+        return jsonify({"error": "No group or teacher specified"}), 400
 
     mode = request.args.get("mode", "study").strip().lower()
     if mode not in ("study", "session", "teacher"):
         mode = "study"
     is_session = mode == "session"
-    teacher_filter = request.args.get("teacher", "").strip()
     start_date = _parse_date(request.args.get("date"))
 
+    lookup_target = group or "261-333"
     try:
-        raw_schedule = api.get_schedule(group=group, is_session=is_session)
+        raw_schedule = api.get_schedule(group=lookup_target, is_session=is_session)
         payload = _build_range_days(
-            raw_schedule, mode, start_date, teacher_filter=teacher_filter
+            raw_schedule,
+            mode,
+            start_date,
+            teacher_filter=teacher_query if mode == "teacher" else "",
         )
         return jsonify(payload)
     except Exception as e:
         print(f"!!! ОШИБКА API расписания: {e}")
         return jsonify(
-            _fallback_payload(group, mode, start_date, teacher_filter=teacher_filter)
+            _fallback_payload(
+                lookup_target,
+                mode,
+                start_date,
+                teacher_filter=teacher_query if mode == "teacher" else "",
+            )
         )
 
 
