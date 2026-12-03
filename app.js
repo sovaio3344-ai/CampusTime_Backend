@@ -7,7 +7,19 @@ const fmt = n => {
 // Округление кратно 5 минутам в меньшую сторону (чтобы при увеличении пути выход/подъём сдвигались раньше)
 const floor5 = n => Math.floor(n / 5) * 5;
 
-const T = 2, NOW = '09:20', NM = T * 1440 + mins(NOW);
+const moscowClock = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+const moscowNow = () => moscowClock.format(new Date()).split(' ');
+const [todayIso, NOW] = moscowNow();
+const todayDate = new Date(`${todayIso}T00:00:00Z`);
+const T = (todayDate.getUTCDay() + 6) % 7;
+const NM = T * 1440 + mins(NOW);
+const isoOffset = days => new Date(todayDate.getTime() + days * 86400000).toISOString().slice(0, 10);
+const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[ch]);
 
 const RU_MONTHS = [
     'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -18,8 +30,9 @@ const RU_MONTHS_GEN = [
     'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
 ];
 
-function buildMonthMeta(year, month0) {
-    const first = new Date(year, month0, 1);
+function buildMonthMeta(offset) {
+    const first = new Date(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + offset, 1);
+    const year = first.getFullYear(), month0 = first.getMonth();
     const totalDays = new Date(year, month0 + 1, 0).getDate();
     const startBlank = (first.getDay() + 6) % 7;
     const prev = new Date(year, month0 - 1, 1);
@@ -36,18 +49,8 @@ function buildMonthMeta(year, month0) {
     };
 }
 
-const MONTHS = [
-    buildMonthMeta(2026, 11),
-    buildMonthMeta(2027, 0),
-    buildMonthMeta(2027, 1),
-    buildMonthMeta(2027, 2),
-    buildMonthMeta(2027, 3),
-    buildMonthMeta(2027, 4),
-    buildMonthMeta(2027, 5)
-];
-
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const DAYS = DAYS_SHORT.map((d, i) => [d, i + 30, 'ноя']);
+const DAYS = DAYS_SHORT.map(d => [d]);
 
 const P = {
     home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -191,7 +194,7 @@ const TRAVEL_MATRIX = {
 };
 
 let nid = 0;
-const E = (d, s, e, t, r, k, w = 0, dateIso = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso });
+const E = (d, s, e, t, r, k, dateIso) => ({ id: ++nid, d, s, e, t, r, k, st: '', rep: '', dateIso });
 
 function getDayGreeting(hour = new Date().getHours()) {
     if (hour >= 5 && hour < 12) return 'Доброе утро';
@@ -209,7 +212,7 @@ const S = {
     knownTeachers: [],
     taskSort: 'prio', // 'prio' | 'deadline' | 'diff' | 'hours'
     monthIdx: 0,
-    selectedDayNum: 2,
+    selectedDayNum: todayDate.getUTCDate(),
     role: 's',
     off: false,
     dormId: 'd3',
@@ -237,27 +240,8 @@ const S = {
         { id: 1, kind: 'lab', title: 'Сдача лабораторной работы №3 по Программированию', text: 'Временное напоминание: срок сдачи в пятницу до 23:59.', time: 'Временное · до 04.12', unread: true },
         { id: 2, kind: 'lab', title: 'Лабораторная работа №2 по Офисным приложениям', text: 'Временное напоминание: проверьте оформление перед отправкой.', time: 'Временное · до 06.12', unread: false }
     ],
-    remoteStudyDays: {},
-    remoteSessionDays: {},
-    remoteTeacherDays: {},
-    ev: [
-        E(0, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
-        E(1, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
-        E(1, '10:40', '12:10', 'Введение в проектную деятельность', 'ауд. 508', 'pair', 0),
-        E(2, '12:20', '13:50', 'Математический анализ', 'ауд. 305', 'pair', 0),
-        E(3, '09:00', '10:30', 'Математический анализ', 'ауд. 305', 'pair', 0),
-        E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 0),
-        E(3, '14:00', '15:30', 'Физика', 'ауд. 210', 'pair', 0),
-        E(4, '10:40', '12:10', 'Офисные приложения', 'ауд. 301', 'pair', 0),
-        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 0),
-        E(1, '10:40', '12:10', 'Математический анализ', 'ауд. 305', 'pair', 1),
-        E(3, '10:40', '12:10', 'Программирование', 'ауд. 412', 'pair', 1),
-        E(4, '12:20', '13:50', 'Физика', 'ауд. 210', 'pair', 1)
-    ],
-    sessionEv: [
-        E(1, '10:00', '12:00', 'Экзамен · Математический анализ', 'ауд. 305', 'pair', 0),
-        E(4, '11:00', '12:30', 'Зачёт · Программирование', 'ауд. 412', 'pair', 0)
-    ],
+    schedules: {},
+    ev: [],
     tasks: [
         { id: 1, t: 'Лабораторная работа №3', dat: 'лабораторной работы №3', c: 'Программирование', dl: [4, '23:59'], d: 4, n: 37, lastFeedback: '' },
         { id: 2, t: 'Лабораторная работа №2', dat: 'лабораторной работы №2', c: 'Офисные приложения', dl: [6, '23:59'], d: 3, n: 52, lastFeedback: '' }
@@ -278,7 +262,11 @@ function setBotReply(payload) {
 const getDorm = () => DORMS.find(d => d.id === S.dormId) || DORMS[0];
 const getCampus = () => CAMPUSES.find(c => c.id === S.campusId) || CAMPUSES[0];
 
-function baseTravelMins() {
+function baseTravelMins(campusId = S.campusId) {
+    if (campusId !== S.campusId) {
+        const row = TRAVEL_MATRIX[S.dormId] || TRAVEL_MATRIX.home;
+        return row[campusId] || 30;
+    }
     if (S.mapWidgetMins && S.mapWidgetMins > 0) return S.mapWidgetMins;
     if (S.dormId === 'geo' && S.geoMins) return S.geoMins;
     if (S.dormId === 'home' && S.customHome) {
@@ -290,8 +278,8 @@ function baseTravelMins() {
     return row[S.campusId] || 30;
 }
 
-function travelMins() {
-    return baseTravelMins() + SAFETY_BUFFER;
+function travelMins(campusId) {
+    return baseTravelMins(campusId) + SAFETY_BUFFER;
 }
 
 function fromLabel() {
@@ -301,7 +289,7 @@ function fromLabel() {
 }
 
 function formatDateIso(monthIdx, dayNum) {
-    const m = MONTHS[monthIdx] || MONTHS[0];
+    const m = buildMonthMeta(monthIdx);
     return `${m.year}-${String(m.month0 + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
 }
 
@@ -326,14 +314,8 @@ function yandexMapUrls() {
 }
 
 function weekdayForDate(monthIdx, dayNum) {
-    const m = MONTHS[monthIdx] || MONTHS[0];
+    const m = buildMonthMeta(monthIdx);
     return (m.startBlank + dayNum - 1) % 7;
-}
-
-function weekBucketForDate(monthIdx, dayNum) {
-    const m = MONTHS[monthIdx] || MONTHS[0];
-    const slot = m.startBlank + dayNum - 1;
-    return Math.min(1, Math.floor(slot / 7) + (monthIdx > 0 ? 1 : 0));
 }
 
 function filteredTeachers() {
@@ -344,113 +326,82 @@ function filteredTeachers() {
 
 function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
     const iso = formatDateIso(monthIdx, dayNum);
-    const remoteMap = mode === 'session'
-        ? S.remoteSessionDays
-        : mode === 'teacher'
-            ? S.remoteTeacherDays
-            : S.remoteStudyDays;
-
-    if (remoteMap && Array.isArray(remoteMap[iso])) {
-        const mapped = remoteMap[iso].map((item, idx) => {
-            const parts = (item.time || '09:00-10:30').split('-');
-            return {
-                id: `rem-${mode}-${iso}-${idx}`,
-                d: weekdayForDate(monthIdx, dayNum),
-                s: (parts[0] || '09:00').trim(),
-                e: (parts[1] || '10:30').trim(),
-                t: item.subject || 'Занятие',
-                r: Array.isArray(item.audience) && item.audience.length ? `ауд. ${item.audience.join(', ')}` : '',
-                k: 'pair',
-                st: '',
-                rep: '',
-                w: 0,
-                dateIso: iso
-            };
-        });
-        const customOwn = mode === 'teacher' ? [] : S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
-        return sorted([...mapped, ...customOwn]);
-    }
-
-    const wd = weekdayForDate(monthIdx, dayNum);
-    if (mode === 'teacher') {
-        const needle = (S.selectedTeacher || S.teacherInput || '').trim().toLowerCase();
-        if (!needle) return [];
-        return sorted(S.ev.filter(x => x.d === wd && x.k === 'pair' && x.t.toLowerCase().includes(needle)));
-    }
-    if (mode === 'session') {
-        const baseSess = S.sessionEv.filter(x => x.d === wd);
-        const customSess = S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
-        return sorted([...baseSess, ...customSess]);
-    }
-    const wBucket = weekBucketForDate(monthIdx, dayNum);
-    return sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
+    const lessons = S.schedules[mode]?.days?.[iso] || [];
+    const own = mode === 'teacher' ? [] : S.ev.filter(event =>
+        event.dateIso === iso || (
+            event.rep === 'каждую неделю' && event.dateIso < iso &&
+            event.d === weekdayForDate(monthIdx, dayNum)
+        )
+    );
+    return sorted([...lessons, ...own]);
 }
 
-async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherOverride = '') {
-    const grp = (group || S.group || '').trim();
-    const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
-    if (!grp && !tQuery) {
-        toast('Введите номер группы или ФИО преподавателя');
-        return;
+function scheduleCovers(mode, iso) {
+    const schedule = S.schedules[mode];
+    return schedule?.from <= iso && iso <= schedule?.to;
+}
+
+function scheduleNote(mode, iso) {
+    const schedule = S.schedules[mode];
+    if (!schedule) return 'Расписание ещё не загружено.';
+    if (schedule.loading) return 'Загружаем расписание…';
+    if (schedule.error) return schedule.error;
+    if (schedule.fallback) {
+        const bounds = `${schedule.from} — ${schedule.to}`;
+        return !scheduleCovers(mode, iso)
+            ? `На эту дату данных нет. Копия iCal доступна за ${bounds}.`
+            : `Копия iCal за ${bounds}. Университетский сервис недоступен.`;
     }
+    if (!scheduleCovers(mode, iso)) {
+        return 'На эту дату университет ещё не опубликовал расписание.';
+    }
+    return '';
+}
 
-    const modeLabel = mode === 'session'
-        ? 'расписания сессии'
-        : mode === 'teacher'
-            ? (tQuery ? `расписания преподавателя (${tQuery})` : 'списка преподавателей')
-            : 'расписания занятий';
-    toast(`Загрузка ${modeLabel}...`);
+function lessonEvent(iso, item) {
+    const [start, end] = item.time.split('-');
+    const weekday = (new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const campus = CAMPUSES.find(option =>
+        option.id === item.campus || option.name === item.location
+    );
+    const rooms = item.audience.join(', ');
+    const details = [
+        item.type, rooms, item.online ? 'онлайн' : (campus?.name || item.location),
+        item.teachers.join(', ')
+    ].filter(Boolean).join(' · ');
+    const event = E(weekday, start, end, item.subject, details, 'pair', iso);
+    event.campus = campus?.id;
+    event.online = item.online;
+    return event;
+}
 
+async function loadSchedule(mode = S.calMode, teacher = '') {
+    const group = S.group;
+    const pending = { loading: true };
+    S.schedules[mode] = pending;
+    render();
     try {
-        const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
-        const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
-        const url = `/schedule?group=${encodeURIComponent(grp)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error('Ошибка загрузки расписания');
+        const params = new URLSearchParams({ group, mode, full: '1' });
+        if (teacher) params.set('teacher', teacher);
+        const response = await fetch(`/schedule?${params}`);
         const data = await response.json();
-
-        if (Array.isArray(data.teachers) && data.teachers.length) {
-            S.knownTeachers = data.teachers;
-        }
-
-        const totalDaysLoaded = data && data.days && typeof data.days === 'object' ? Object.keys(data.days).length : 0;
-        if (data && data.days && typeof data.days === 'object') {
-            if (mode === 'session') {
-                S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
-            } else if (mode === 'teacher') {
-                S.remoteTeacherDays = { ...data.days };
-            } else {
-                S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
+        if (S.schedules[mode] !== pending) return;
+        if (!response.ok) {
+            S.schedules[mode] = { error: data.error };
+        } else {
+            if (mode === 'teacher' || (mode === 'study' && !data.fallback)) {
+                S.knownTeachers = data.teachers;
             }
+            const days = Object.fromEntries(Object.entries(data.days).map(([iso, items]) =>
+                [iso, items.map(item => lessonEvent(iso, item))]
+            ));
+            S.schedules[mode] = { ...data, days };
         }
-
-        if (mode === 'study' && data && Array.isArray(data.grid)) {
-            S.ev = S.ev.filter(e => e.k === 'own');
-            data.grid.forEach((dayLessons, dayIndex) => {
-                if (!dayLessons) return;
-                dayLessons.forEach(lessonList => {
-                    if (!lessonList || lessonList.length === 0) return;
-                    lessonList.forEach(lesson => {
-                        if (lesson.subject) {
-                            const start = lesson.time ? lesson.time.split('-')[0].trim() : '09:00';
-                            const end = lesson.time ? lesson.time.split('-')[1].trim() : '10:30';
-                            S.ev.push(E(dayIndex, start, end, lesson.subject, lesson.audience ? `ауд. ${lesson.audience.join(', ')}` : '', 'pair', 0));
-                        }
-                    });
-                });
-            });
-        }
-
-        if (grp) S.group = grp;
-        toast(totalDaysLoaded === 0
-            ? `Записей для «${modeLabel}» не найдено`
-            : `Загружено дней: ${totalDaysLoaded}`);
-        render();
-    } catch (error) {
-        console.error(error);
-        toast('Не удалось получить данные с сервера.');
-        render();
+    } catch {
+        if (S.schedules[mode] !== pending) return;
+        S.schedules[mode] = { error: 'Не удалось загрузить расписание.' };
     }
+    render();
 }
 
 const TOUR = [
@@ -531,7 +482,7 @@ function toast(t) {
     toast.h = setTimeout(() => e.classList.remove('on'), 2800);
 }
 
-const sorted = a => a.slice().sort((x, y) => x.s < y.s ? -1 : 1);
+const sorted = a => a.slice().sort((x, y) => x.s.localeCompare(y.s));
 
 function subjectCoeff(task) {
     return S.subjectMultipliers[task.c] || 1.0;
@@ -566,18 +517,19 @@ function ranked() {
     return list.sort((a, b) => prio(b).r - prio(a).r);
 }
 
-const pairs = (d, w = 0) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.k === 'pair' && x.st !== 'x'));
+const pairs = d => sorted((S.schedules.study?.days?.[isoOffset(d - T)] || [])
+    .filter(x => x.st !== 'x'));
 
 const demo = () => `<label class="sw"><input type="checkbox" data-a="off" class="off"><span>Личный кабинет недоступен (демо сбоя)</span></label><label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>`;
 
-const evH = (x, hl) => `<li class="ev ${x.k} ${x.st} ${hl ? 'hl' : ''}"><div class="t">${x.s}<br><small>${x.e}</small></div><div class="b"><b>${x.t}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${x.r}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+const evH = (x, hl) => `<li class="ev ${x.k} ${x.st} ${hl ? 'hl' : ''}"><div class="t">${x.s}<br><small>${x.e}</small></div><div class="b"><b>${escapeHtml(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${escapeHtml(x.r)}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 
 function wakeInfo() {
-    const p = pairs(T + 1, 0)[0];
+    const p = pairs(T + 1)[0];
     if (!p) return null;
-    const baseWay = baseTravelMins();
-    const minsWay = travelMins();
-    const res = S.off ? 20 : 10;
+    const baseWay = p.online ? 0 : baseTravelMins(p.campus);
+    const minsWay = p.online ? 0 : travelMins(p.campus);
+    const res = p.online ? 0 : (S.off ? 20 : 10);
     const rawDep = mins(p.s) - minsWay - res;
     const dep = floor5(rawDep);
     const up = floor5(dep - 40);
@@ -652,7 +604,7 @@ function buildSmartAiRecommendation() {
     const p = prio(top);
     const coeff = subjectCoeff(top);
     const estHours = est(top);
-    const freeDayIdx = [5, 6, 0, 2, 1, 4, 3].find(idx => pairs(idx, 0).length <= 1) ?? 5;
+    const freeDayIdx = [5, 6, 0, 2, 1, 4, 3].find(idx => pairs(idx).length <= 1) ?? 5;
     const freeDayName = DAYS_SHORT[freeDayIdx];
 
     let rationale = `Срок сдачи ${dlT(top).toLowerCase()}, трудоёмкость ~${estHours} ч (коэффициент предмета ${coeff.toFixed(2)}×).`;
@@ -667,12 +619,14 @@ function buildSmartAiRecommendation() {
 
 const V = {
     home() {
-        const td = pairs(T, 0);
-        const nx = td.find(x => x.s > NOW);
-        const first = td.find(x => x.e > NOW);
+        const td = pairs(T);
+        const [, time] = moscowNow();
+        const nx = td.find(x => x.s > time);
+        const first = td.find(x => x.e > time);
+        const note = scheduleNote('study', todayIso);
         const top = ranked()[0];
         const p = prio(top);
-        const gap = nx ? mins(nx.s) - mins(NOW) : 0;
+        const gap = nx ? mins(nx.s) - mins(time) : 0;
         const greeting = getDayGreeting();
 
         return `
@@ -680,7 +634,7 @@ const V = {
         <div class="card" style="margin-bottom:20px; display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
             <div style="flex:1; min-width:200px;">
                 <label style="font-size:13px; font-weight:600; color:var(--tx); display:block; margin-bottom:6px;">Учебная группа</label>
-                <input type="text" id="group-input" value="${S.group}" placeholder="Например, 261-333">
+                <input type="text" id="group-input" value="${escapeHtml(S.group)}" placeholder="Например, 261-333">
             </div>
             <button class="btn sm" data-a="load-group" style="padding:11px 22px;">Загрузить</button>
         </div>
@@ -699,7 +653,8 @@ const V = {
         <div class="cols">
             <div class="card">
                 <div class="row" style="margin-bottom:16px"><h2>Моё расписание</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
-                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu">Сегодня занятий нет — можно спокойно закрыть текущие задания.</li>'}</ul>
+                ${note ? `<p class="mu" role="status">${escapeHtml(note)}</p>` : ''}
+                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : (scheduleCovers('study', todayIso) ? '<li class="mu">Сегодня занятий нет.</li>' : '')}</ul>
             </div>
             <div class="stack">
                 <div class="card">
@@ -756,14 +711,15 @@ const V = {
 ${renderStudentGrowthStats()}`;
     },
     cal() {
-        const m = MONTHS[S.monthIdx] || MONTHS[0];
+        const m = buildMonthMeta(S.monthIdx);
         const safeDay = Math.min(S.selectedDayNum, m.totalDays);
         const wd = weekdayForDate(S.monthIdx, safeDay);
         const list = eventsForDate(S.monthIdx, safeDay, S.calMode);
         const fp = list.find(x => x.k === 'pair' && x.st !== 'x');
-        const first = (S.monthIdx === 0 && safeDay === 2 && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
-        const w = wakeInfo();
-        const minsWay = travelMins();
+        const iso = formatDateIso(S.monthIdx, safeDay);
+        const note = scheduleNote(S.calMode, iso);
+        const first = iso === todayIso ? list.find(x => x.k === 'pair' && x.e > moscowNow()[1]) : null;
+        const minsWay = travelMins(fp?.campus);
 
         const cells = [];
         for (let b = 0; b < m.startBlank; b++) {
@@ -777,7 +733,7 @@ ${renderStudentGrowthStats()}`;
         }
 
         const prepMins = 40;
-        const travelTotal = minsWay + (w ? w.res : 10);
+        const travelTotal = minsWay + (S.off ? 20 : 10);
         const pairMins = fp ? Math.max(45, mins(fp.e) - mins(fp.s)) : 90;
         const tSuggestions = filteredTeachers();
 
@@ -795,8 +751,8 @@ ${renderStudentGrowthStats()}`;
 
 ${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
   <div class="addr-box">
-    <input type="text" id="teacher-input" value="${S.teacherInput || S.selectedTeacher || ''}" placeholder="Введите ФИО преподавателя — появятся подсказки" autocomplete="off">
-    ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(name => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${name}"><span>${name}</span><small>Выбрать</small></button>`).join('')}</div>` : ''}
+    <input type="text" id="teacher-input" value="${escapeHtml(S.teacherInput)}" placeholder="Введите ФИО преподавателя — появятся подсказки" autocomplete="off">
+    ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(name => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${escapeHtml(name)}"><span>${escapeHtml(name)}</span><small>Выбрать</small></button>`).join('')}</div>` : ''}
   </div>
 </div>` : ''}
 
@@ -815,16 +771,17 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
   <div class="card cal-day-card">
     <div class="row">
       <h2>${DAYS_SHORT[wd]}, ${safeDay} ${m.genName}</h2>
-      <span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span>
+      <span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : (scheduleCovers(S.calMode, iso) ? 'Свободно' : '')}</span>
     </div>
-    ${fp ? `<div class="cal-plan-box">
+    ${note ? `<p class="mu" role="status">${escapeHtml(note)}</p>` : ''}
+    ${fp && !fp.online ? `<div class="cal-plan-box">
       <div class="strip" aria-label="План утра перед первым занятием">
         <i class="h" style="flex:${prepMins}">Сборы · ${prepMins}м</i>
         <i class="h" style="flex:${travelTotal}">Дорога · ${travelTotal}м</i>
         <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${fp.s}</i>
       </div>
     </div>` : ''}
-    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== 0 || safeDay !== 2 || x === first))).join('') : `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'В этот день занятий у выбранного преподавателя нет.' : 'В этот день занятий и событий нет.'}</li>`}</ul>
+    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (iso !== todayIso || x === first))).join('') : (scheduleCovers(S.calMode, iso) ? `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'В этот день занятий у выбранного преподавателя нет.' : 'В этот день занятий и событий нет.'}</li>` : '')}</ul>
   </div>
 </div>`;
     },
@@ -906,7 +863,7 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
      </div>
      <div class="route-summary">
        <div class="row" style="margin:0 0 10px"><span class="mu">Время в пути (+${SAFETY_BUFFER} мин запас)</span><b style="font-size:18px; color:var(--rd)">${minsWay} мин</b></div>
-       ${w ? `<div class="row" style="margin:0; padding-top:10px; border-top:1px solid var(--ln); gap:8px;"><span class="mu" style="font-size:13px">Завтра 1-е занятие в ${w.p.s}</span><span style="font-size:13px">подъём в <b>${fmt(w.up)}</b>, выход в <b>${fmt(w.dep)}</b></span></div>` : '<span class="mu">Завтра занятий нет.</span>'}
+       ${w ? `<div class="row" style="margin:0; padding-top:10px; border-top:1px solid var(--ln); gap:8px;"><span class="mu" style="font-size:13px">Завтра 1-е занятие в ${w.p.s}</span><span style="font-size:13px">подъём в <b>${fmt(w.up)}</b>${w.p.online ? ' · онлайн' : `, выход в <b>${fmt(w.dep)}</b>`}</span></div>` : `<span class="mu">${scheduleCovers('study', isoOffset(1)) ? 'Завтра занятий нет.' : 'Расписание на завтра недоступно.'}</span>`}
      </div>
    </div>
  </div>`;
@@ -926,7 +883,7 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
       <input type="file" id="avatar-file" accept="image/*" hidden>
     </div>
     <b style="font-size:20px; margin-top:4px;">Валерия Иванова</b>
-    <span class="mu" style="font-size:14px;">Группа ${S.group} · 1 курс · 🔥 Серия ${STREAK_DAYS} дн.</span>
+    <span class="mu" style="font-size:14px;">Группа ${escapeHtml(S.group)} · 1 курс · 🔥 Серия ${STREAK_DAYS} дн.</span>
  </div>
  <div class="cols">
     <div class="card">
@@ -1024,7 +981,7 @@ function renderNotifsModal() {
 function respond(q) {
     q = q.toLowerCase();
     const off = S.off;
-    const cp = off ? 'Копия расписания' : 'Расписание университета';
+    const cp = S.schedules.study?.fallback ? 'Копия iCal' : 'Расписание университета';
     const sd = off ? 'Копия заданий' : 'План заданий';
     const camp = getCampus(), baseWay = baseTravelMins(), minsWay = travelMins();
 
@@ -1051,9 +1008,14 @@ function respond(q) {
 
     if (/встав|будил|подъ|выход|выйти/.test(q)) {
         const w = wakeInfo();
-        if (!w) return { t: 'На завтра занятий в расписании нет.', src: [cp], conf: off ? 60 : 95 };
+        if (!w) {
+            const covered = scheduleCovers('study', isoOffset(1));
+            return { t: covered ? 'На завтра занятий в расписании нет.' : 'Расписание на завтра недоступно.', src: covered ? [cp] : [] };
+        }
         return {
-            t: `Завтра первое занятие — «${w.p.t}» в ${w.p.s}. С учётом дороги (${w.minsWay} мин) и резерва (${w.res} мин) с округлением кратно 5 минутам в меньшую сторону: выход в ${fmt(w.dep)}, подъём в ${fmt(w.up)}.`,
+            t: `Завтра первое занятие — «${escapeHtml(w.p.t)}» в ${w.p.s}. ${w.p.online
+                ? `Занятие онлайн, подъём в ${fmt(w.up)}.`
+                : `С учётом дороги (${w.minsWay} мин) и резерва (${w.res} мин): выход в ${fmt(w.dep)}, подъём в ${fmt(w.up)}.`}`,
             src: [cp, 'Навигация'],
             conf: off ? 61 : 89,
             act: ['alarm', fmt(w.up), 'Напомнить о подъёме в ' + fmt(w.up)]
@@ -1076,8 +1038,8 @@ function respond(q) {
         };
     }
     if (/перенос|отмен|изменен/.test(q)) {
-        const c = S.ev.filter(x => x.st);
-        return c.length ? { t: 'Изменения: ' + c.map(x => `«${x.t}» (${DAYS[x.d][0]}) — ${x.st === 'x' ? 'отменено' : 'начало в ' + x.s}`).join('; ') + '.', src: ['Староста'], conf: 96 }
+        const c = Object.values(S.schedules.study?.days || {}).flat().filter(x => x.st);
+        return c.length ? { t: 'Изменения: ' + c.map(x => `«${escapeHtml(x.t)}» (${DAYS[x.d][0]}) — ${x.st === 'x' ? 'отменено' : 'начало в ' + x.s}`).join('; ') + '.', src: ['Староста'], conf: 96 }
             : { t: 'Переносов и отмен не зафиксировано.' + (off ? ' Режим ограниченного доступа активен.' : ''), src: [cp], conf: off ? 55 : 90 };
     }
     return { t: 'Могу подсказать время подъёма и выхода, маршрут до корпуса, приоритет заданий и актуальные изменения в расписании.', src: [], nd: 1 };
@@ -1093,17 +1055,16 @@ function ask(q) {
 
 function addEv() {
     const t = $('#f-t').value.trim(), s = $('#f-s').value, e = $('#f-e').value, er = $('#f-err');
-    const m = MONTHS[S.monthIdx] || MONTHS[0];
+    const m = buildMonthMeta(S.monthIdx);
     const safeDay = Math.min(S.selectedDayNum, m.totalDays);
     const wd = weekdayForDate(S.monthIdx, safeDay);
-    const wBucket = weekBucketForDate(S.monthIdx, safeDay);
     const iso = formatDateIso(S.monthIdx, safeDay);
 
     if (!t) { er.textContent = 'Введите название события.'; return; }
     if (!s || !e || e <= s) { er.textContent = 'Время окончания должно быть позже начала.'; return; }
-    const c = S.ev.find(x => x.d === wd && x.w === wBucket && x.st !== 'x' && s < x.e && e > x.s);
+    const c = eventsForDate(S.monthIdx, safeDay, S.calMode).find(x => x.st !== 'x' && s < x.e && e > x.s);
     if (c && !S.force) { S.force = 1; er.textContent = 'Пересекается с «' + c.t + '». Нажмите ещё раз, чтобы добавить.'; return; }
-    const n = E(wd, s, e, t, '', 'own', wBucket, iso);
+    const n = E(wd, s, e, t, '', 'own', iso);
     n.rep = $('#f-r').value;
     S.ev.push(n);
     S.form = false;
@@ -1112,7 +1073,11 @@ function addEv() {
     toast('Событие добавлено');
 }
 
-const byId = v => S.ev.find(x => x.id == v);
+const byId = v => [
+    ...S.ev, ...Object.values(S.schedules.study?.days || {}).flat(),
+    ...Object.values(S.schedules.session?.days || {}).flat(),
+    ...Object.values(S.schedules.teacher?.days || {}).flat()
+].find(x => x.id == v);
 
 function geo() {
     try {
@@ -1175,6 +1140,7 @@ function auth(i) {
             S.tab = 'home';
             render();
             appBox.dataset.ready = '1';
+            loadSchedule('study');
         }
         renderTourSlide(i);
     }
@@ -1241,8 +1207,8 @@ const A = {
     'cal-mode'(v) {
         S.calMode = ['study', 'session', 'teacher'].includes(v) ? v : 'study';
         S.showTeacherSuggest = S.calMode === 'teacher';
-        if ((S.calMode === 'session' || S.calMode === 'teacher') && S.group) {
-            loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays)));
+        if (!S.schedules[S.calMode] || S.schedules[S.calMode].error) {
+            loadSchedule(S.calMode, S.selectedTeacher);
         } else {
             render();
         }
@@ -1251,22 +1217,13 @@ const A = {
         S.selectedTeacher = v;
         S.teacherInput = v;
         S.showTeacherSuggest = false;
-        const dateStr = formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays));
-        loadSchedule(S.group, 'teacher', dateStr, v);
+        loadSchedule('teacher', v);
     },
     month(v) {
-        const nextIdx = S.monthIdx + (+v);
-        if (nextIdx >= 0 && nextIdx < MONTHS.length) {
-            S.monthIdx = nextIdx;
-            S.selectedDayNum = 1;
-            S.force = 0;
-            render();
-            if (S.group) {
-                loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, 1));
-            }
-        } else {
-            toast('Достигнут край доступного календаря');
-        }
+        S.monthIdx += Number(v);
+        S.selectedDayNum = 1;
+        S.force = 0;
+        render();
     },
     'pick-date'(v) {
         S.selectedDayNum = +v;
@@ -1357,10 +1314,19 @@ const A = {
         const input = document.getElementById('group-input');
         const grp = input ? input.value.trim() : S.group;
         if (!grp) { toast('Введите номер группы'); return; }
-        S.group = grp;
-        const dateStr = formatDateIso(S.monthIdx, Math.min(S.selectedDayNum, (MONTHS[S.monthIdx] || MONTHS[0]).totalDays));
-        loadSchedule(grp, 'study', dateStr);
-        loadSchedule(grp, 'teacher', dateStr, S.selectedTeacher || S.teacherInput || '');
+        if (!/^[\p{L}\p{N}][\p{L}\p{N} /._-]{0,39}$/u.test(grp)) {
+            toast('Проверьте номер группы');
+            return;
+        }
+        if (grp !== S.group) {
+            S.group = grp;
+            S.schedules = {};
+            S.calMode = 'study';
+            S.knownTeachers = [];
+            S.selectedTeacher = '';
+            S.teacherInput = '';
+        }
+        loadSchedule('study');
     },
     'pick-avatar'() {
         const inp = $('#avatar-file');
@@ -1434,7 +1400,6 @@ document.addEventListener('input', e => {
         }
     } else if (e.target.id === 'teacher-input') {
         S.teacherInput = e.target.value;
-        S.selectedTeacher = e.target.value;
         S.showTeacherSuggest = true;
         render();
         const freshTeacher = $('#teacher-input');
@@ -1485,6 +1450,8 @@ document.addEventListener('keydown', e => {
         $('#notif-overlay').hidden = true;
     }
     if (e.key === 'Enter' && e.target.id === 'q') ask(e.target.value);
+    if (e.key === 'Enter' && e.target.id === 'group-input') A['load-group']();
+    if (e.key === 'Enter' && e.target.id === 'teacher-input') A['pick-teacher-item'](e.target.value.trim());
 });
 
 function render(isTabChange = false) {

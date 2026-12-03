@@ -119,13 +119,14 @@ class Schedule:
         # returning string with recorded date
         return date.strftime(frmt)
 
-    def get_day(self, date: str) -> dict:
+    def get_day(self, date: str, include_overlaps: bool = False) -> dict:
         """
         DESCRIPTION
             * returns dictionary with information about study day
         -----
         ARGS
             * (required) date (str): date of day (format: "%d.%m.%Y")
+            * (optional) include_overlaps (bool): include all subjects in the same time slot
         -----
         RETURNS
             * day (dict): dictionary with information about study day
@@ -164,18 +165,19 @@ class Schedule:
         }
 
         # filling day["day"]
+        target = self.__d(date)
         for index, section in enumerate(raw_day):
-            event = {"time": self.TIME_SECTIONS[self.type][index], "subject": None}
+            times = self.TIME_SECTIONS[self.type][index]
+            subjects = []
             for raw_sbj in section:
-                if (
-                    self.__d(raw_sbj["dates"][0])
-                    <= self.__d(date)
-                    <= self.__d(raw_sbj["dates"][1])
-                ):
-                    event["subject"] = dict(raw_sbj)
-                    del event["subject"]["dates"]
-                    break
-            day["day"].append(event)
+                if self.__d(raw_sbj["dates"][0]) <= target <= self.__d(raw_sbj["dates"][1]):
+                    subject = dict(raw_sbj)
+                    del subject["dates"]
+                    subjects.append(subject)
+                    if not include_overlaps:
+                        break
+            for subject in subjects or [None]:
+                day["day"].append({"time": times, "subject": subject})
 
         # returning dictionary with information about study day
         return day

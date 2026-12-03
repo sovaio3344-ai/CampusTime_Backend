@@ -11,6 +11,7 @@
 
 import json
 from hashlib import md5
+from urllib.parse import urlencode
 
 import requests
 
@@ -140,7 +141,7 @@ class API:
         """
 
         # making request
-        r = requests.get(url=url, headers=self.headers)
+        r = requests.get(url=url, headers=self.headers, timeout=5)
 
         # checking status code
         self.__check_status_code(r.status_code)
@@ -176,7 +177,7 @@ class API:
                 for obj in grid_source[key_i][key_j]:
                     # preparing link for event
                     link = obj["e_link"]
-                    if link is None:
+                    if link is None and obj["auditories"]:
                         dirty_link = obj["auditories"][0]["title"]
                         if dirty_link[0:7] == "<a href":
                             link = dirty_link[9:].split('"')[0]
@@ -362,8 +363,7 @@ class API:
 
         # making complex request
         url = (
-            self.__URLS["schedule"]
-            + f"?group={group.replace(' ', '%20')}&session={1 if is_session else 0}"
+            self.__URLS["schedule"] + "?" + urlencode({"group": group, "session": int(is_session)})
         )
         content = self.__make_request(url)
 
