@@ -29,11 +29,46 @@ const RU_MONTHS_GEN = [
     'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
 ];
 
+function readGroupRoster(group) {
+    const g = String(group || '').trim().replace(/\s+/g, '').toUpperCase();
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw ? JSON.parse(raw) : {};
+        return Array.isArray(map[g]) ? map[g] : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function addStudentToRoster(group, fullName) {
+    const g = String(group || '').trim().replace(/\s+/g, '').toUpperCase();
+    const name = String(fullName || '').trim();
+    if (!g || !name) return;
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw && typeof JSON.parse(raw) === 'object' ? JSON.parse(raw) : {};
+        const list = Array.isArray(map[g]) ? map[g] : [];
+        if (!list.some(x => String(x).toLowerCase() === name.toLowerCase())) {
+            list.push(name);
+            map[g] = list;
+            localStorage.setItem('campustime_roster_v1', JSON.stringify(map));
+        }
+    } catch (_) { }
+}
+
 async function fetchStudentsForGroup(group) {
-    const res = await fetch(`/api/students?group=${encodeURIComponent(group)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Группа не найдена');
-    return data.students;
+    const g = String(group || '').trim().replace(/\s+/g, '').toUpperCase();
+    const localList = readGroupRoster(g);
+    try {
+        const res = await fetch(`/api/students?group=${encodeURIComponent(g)}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.students) && data.students.length) {
+                return data.students;
+            }
+        }
+    } catch (_) { }
+    return localList;
 }
 
 function buildMonthMeta(year, month0) {
@@ -840,63 +875,92 @@ async function fetchTeachersCatalog(q = '') {
     } catch (_) { }
 }
 
+function parseMospolyGridToEvents(data) {
+    const rebuilt = [];
+    if (data && Array.isArray(data.grid)) {
+        data.grid.forEach((dayLessons, dayIndex) => {
+            if (!Array.isArray(dayLessons)) return;
+            dayLessons.forEach(lessonList => {
+                if (!Array.isArray(lessonList)) return;
+                lessonList.forEach(lesson => {
+                    if (!lesson || !lesson.subject) return;
+                    const parts = String(lesson.time || '09:00-10:30').split('-');
+                    const aud = Array.isArray(lesson.audience) && lesson.audience.length
+                        ? `ауд. ${lesson.audience.join(', ')}`
+                        : (lesson.aud || '');
+                    rebuilt.push(E(
+                        dayIndex,
+                        (parts[0] || '09:00').trim(),
+                        (parts[1] || '10:30').trim(),
+                        lesson.teacher ? `${lesson.subject} · ${lesson.teacher}` : lesson.subject,
+                        aud,
+                        'pair',
+                        0
+                    ));
+                });
+            });
+        });
+    }
+    return rebuilt;
+}
+
 async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherOverride = '') {
-    const grp = (group || S.group || '').trim();
+    const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
     const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
     if (mode !== 'teacher' && !grp) return;
 
+    const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
+    const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
+
     try {
-        const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
-        const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
         const url = `/schedule?group=${encodeURIComponent(grp)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
         const response = await fetch(url);
-        if (!response.ok) throw new Error('Ошибка загрузки расписания');
+        if (!response.ok) throw new Error('Локальный /schedule недоступен');
         const data = await response.json();
 
         if (Array.isArray(data.teachers) && data.teachers.length && !S.knownTeachers.length) {
             S.knownTeachers = data.teachers;
         }
-
         if (data && data.days && typeof data.days === 'object') {
             if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
             else if (mode === 'teacher') S.remoteTeacherDays = { ...data.days };
             else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
         }
-
-        if (mode === 'study' && data && Array.isArray(data.grid)) {
+        if (mode === 'study') {
             const customOwn = S.ev.filter(e => e.k === 'own');
-            const rebuilt = [];
-            data.grid.forEach((dayLessons, dayIndex) => {
-                if (!dayLessons) return;
-                dayLessons.forEach(lessonList => {
-                    if (!lessonList || lessonList.length === 0) return;
-                    lessonList.forEach(lesson => {
-                        if (lesson.subject) {
-                            const parts = String(lesson.time || '09:00-10:30').split('-');
-                            rebuilt.push(E(
-                                dayIndex,
-                                (parts[0] || '09:00').trim(),
-                                (parts[1] || '10:30').trim(),
-                                lesson.subject,
-                                Array.isArray(lesson.audience) && lesson.audience.length ? `ауд. ${lesson.audience.join(', ')}` : '',
-                                'pair',
-                                0
-                            ));
-                        }
-                    });
-                });
-            });
+            const rebuilt = parseMospolyGridToEvents(data);
             if (rebuilt.length) S.ev = [...rebuilt, ...customOwn];
         }
-
         if (grp && mode !== 'teacher') S.group = grp;
         render();
-    } catch (error) {
-        console.error(error);
-        render();
-    }
-}
+        return;
+    } catch (_) { }
 
+    // Фолбэк напрямую к расписанию Мосполитеха по группе
+    if (mode === 'study' && grp) {
+        const directUrls = [
+            `https://rasp.dmami.ru/site/group?group=${encodeURIComponent(grp)}&session=0`,
+            `https://rasp.dmami.ru/?group=${encodeURIComponent(grp)}&json=1`
+        ];
+        for (const u of directUrls) {
+            try {
+                const r = await fetch(u);
+                if (!r.ok) continue;
+                const d = await r.json();
+                const customOwn = S.ev.filter(e => e.k === 'own');
+                const rebuilt = parseMospolyGridToEvents(d);
+                if (rebuilt.length) {
+                    S.ev = [...rebuilt, ...customOwn];
+                    S.group = grp;
+                    render();
+                    return;
+                }
+            } catch (_) { }
+        }
+    }
+
+    render();
+}
 const TOUR = [
     ['Расчёт подъёма и выхода', 'Определяет время пробуждения и выхода с учётом пути от общежития или домашнего адреса и запаса на дорогу.', 'tab', 'home', 'Главная'],
     ['Маршруты до корпусов', 'Показывает топ-2 варианта дороги с пересадками как в Яндекс.Картах и автоматически подставляет время пути.', 'tab', 'nav', 'Навигация'],
@@ -2494,6 +2558,138 @@ function render(isTabChange = false) {
         $('#view').innerHTML = `<div class="card"><h2>Что-то пошло не так :(</h2><p class="mu">Попробуйте обновить страницу.</p><pre style="font-size:10px; color:red; margin-top:10px;">${esc(e.message)}\n${esc(e.stack || '')}</pre></div>`;
     }
 }
+
+function ctNormGroupCode(g) {
+    return String(g || '').trim().replace(/\s+/g, '').toUpperCase();
+}
+
+function ctGetRoster(group) {
+    const g = ctNormGroupCode(group);
+    if (!g) return [];
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw ? JSON.parse(raw) : {};
+        return Array.isArray(map[g]) ? map[g] : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function ctSaveToRoster(group, fullName) {
+    const g = ctNormGroupCode(group);
+    const name = String(fullName || '').trim();
+    if (!g || !name) return;
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw && typeof JSON.parse(raw) === 'object' ? JSON.parse(raw) : {};
+        const list = Array.isArray(map[g]) ? map[g] : [];
+        if (!list.some(x => String(x).toLowerCase() === name.toLowerCase())) {
+            list.push(name);
+            map[g] = list;
+            localStorage.setItem('campustime_roster_v1', JSON.stringify(map));
+        }
+    } catch (_) { }
+}
+
+const ctBaseRenderAuthCard = renderAuthCard;
+renderAuthCard = function () {
+    if (S.authMode === 'register' && S.regStep === 2) {
+        const c = $('#ac');
+        if (!c) return;
+        const students = Array.isArray(S.groupStudents) ? S.groupStudents : [];
+        const activeName = S.selectedStudent || S.manualName || '';
+
+        c.innerHTML = `
+            <div class="auth-card-head">
+                <div class="logo auth-card-logo">${getLogoSvg()}</div>
+                <span class="auth-step-label">Шаг 2 из 2</span>
+            </div>
+            <div class="row auth-group-row">
+                <button type="button" class="link" data-a="reg-back">← Группа ${esc(S.regGroup)}</button>
+                <span class="bd ok">${students.length ? `В группе: ${students.length}` : 'Новая группа'}</span>
+            </div>
+            <h2 class="auth-title">Кто вы в группе ${esc(S.regGroup)}?</h2>
+            <p class="auth-subtitle">Выберите себя из списка группы или введите своё имя.</p>
+            <div class="f auth-form-block">
+                <label>Ваше имя или ФИО
+                    <input type="text" id="reg-manual-name" value="${esc(activeName)}" placeholder="Например: Иван Иванов" autocomplete="name">
+                </label>
+            </div>
+            ${students.length ? `
+                <div class="student-list auth-student-list" role="listbox" aria-label="Участники группы ${esc(S.regGroup)}">
+                    ${students.map((st, idx) => `
+                        <button type="button" role="option" aria-selected="${S.selectedStudent === st}" class="student-pick ${S.selectedStudent === st ? 'on' : ''}" data-a="pick-student" data-v="${esc(st)}">
+                            <span class="student-index">${String(idx + 1).padStart(2, '0')}</span>
+                            <span>${esc(st)}</span>
+                            ${S.selectedStudent === st ? '<span class="student-check">✓</span>' : ''}
+                        </button>
+                    `).join('')}
+                </div>
+            ` : '<div class="auth-empty-list">В этой группе пока никого нет — введите имя выше и нажмите «Войти».</div>'}
+            <div class="err" id="reg-error">${esc(S.regError)}</div>
+            <button class="btn" data-a="reg-finish">Войти в портал</button>
+        `;
+        return;
+    }
+    ctBaseRenderAuthCard();
+};
+
+A['reg-check-group'] = async function () {
+    const input = document.getElementById('reg-group-input');
+    const group = ctNormGroupCode(input ? input.value : S.groupSearch);
+    if (!group) {
+        S.regError = 'Введите номер учебной группы.';
+        renderAuthCard();
+        return;
+    }
+    S.regGroup = group;
+    S.groupSearch = group;
+    const fromApi = await fetchStudentsForGroup(group);
+    const fromLocal = ctGetRoster(group);
+    S.groupStudents = Array.from(new Set([...fromApi, ...fromLocal]));
+    S.selectedStudent = S.groupStudents[0] || '';
+    S.manualName = '';
+    S.regStep = 2;
+    S.regError = '';
+    auth();
+};
+
+A['pick-student'] = function (name) {
+    if (!name) return;
+    S.selectedStudent = name;
+    S.manualName = name;
+    S.regError = '';
+    renderAuthCard();
+};
+
+A['reg-back'] = function () {
+    S.regStep = 1;
+    S.selectedStudent = '';
+    S.manualName = '';
+    S.regError = '';
+    renderAuthCard();
+};
+
+A['reg-finish'] = function () {
+    const manualEl = document.getElementById('reg-manual-name');
+    const finalName = (manualEl ? manualEl.value.trim() : '') || S.selectedStudent || S.manualName;
+    if (!finalName || !S.regGroup) {
+        S.regError = 'Введите ваше имя и укажите группу.';
+        renderAuthCard();
+        return;
+    }
+    ctSaveToRoster(S.regGroup, finalName);
+    enterAppWithUser(finalName, S.regGroup);
+    toast(`Добро пожаловать, ${getFirstName(S.userName)}!`);
+};
+
+document.addEventListener('input', e => {
+    if (e.target && e.target.id === 'reg-manual-name') {
+        S.manualName = e.target.value;
+        S.selectedStudent = '';
+        S.regError = '';
+    }
+});
 
 (function init() {
     try {

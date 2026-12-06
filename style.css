@@ -3073,3 +3073,34 @@ input.is-invalid {
 .hidden {
     display: none !important;
 }
+
+/* Убираем фоновые декорации и круги/надписи */
+.ambient-spot,
+.bg-brand-left,
+.bg-brand-right,
+.flag-left,
+.flag-right {
+    display: none !important;
+}
+
+/* Оставляем только окно регистрации по центру */
+.auth-shell {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100vh - 120px);
+    grid-template-columns: unset !important;
+}
+
+.auth-left,
+.auth-hero,
+.auth-brand-side,
+.auth-features {
+    display: none !important;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto;
+}
