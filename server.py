@@ -397,10 +397,18 @@ def get_teachers():
 def session_endpoint():
     now_iso = datetime.utcnow().isoformat()
     if request.method == "GET":
+        full_name_q = (request.args.get("full_name") or "").strip()
+        group_code_q = (request.args.get("group_code") or "").strip()
         with get_db() as conn:
-            row = conn.execute(
-                "SELECT * FROM users ORDER BY id DESC LIMIT 1"
-            ).fetchone()
+            if full_name_q and group_code_q:
+                row = conn.execute(
+                    "SELECT * FROM users WHERE full_name = ? AND group_code = ? ORDER BY id DESC LIMIT 1",
+                    (full_name_q, group_code_q),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM users ORDER BY id DESC LIMIT 1"
+                ).fetchone()
             if not row:
                 return jsonify({"user": None, "state": None, "announcements": []})
             st_row = conn.execute(

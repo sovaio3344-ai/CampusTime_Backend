@@ -374,12 +374,33 @@ const S = {
     ]
 };
 
+const AVATARS_KEY = 'campustime_avatars_v1';
+const avatarKeyFor = (name, group) => `${String(group || '').trim().toUpperCase()}|${String(name || '').trim()}`;
+function loadAvatarMap() {
+    try {
+        const m = JSON.parse(localStorage.getItem(AVATARS_KEY) || '{}');
+        return m && typeof m === 'object' ? m : {};
+    } catch (_) { return {}; }
+}
+function avatarFor(name, group) {
+    if (!name || !group) return '';
+    return loadAvatarMap()[avatarKeyFor(name, group)] || '';
+}
+function saveAvatarFor(name, group, url) {
+    if (!name || !group) return;
+    try {
+        const m = loadAvatarMap();
+        if (url) m[avatarKeyFor(name, group)] = url;
+        else delete m[avatarKeyFor(name, group)];
+        localStorage.setItem(AVATARS_KEY, JSON.stringify(m));
+    } catch (_) { }
+}
+
 function saveLocalState() {
     try {
         const snapshot = {
             userName: S.userName,
             group: S.group,
-            avatarUrl: S.avatarUrl,
             dormId: S.dormId,
             campusId: S.campusId,
             customHome: S.customHome,
@@ -401,7 +422,7 @@ function loadLocalState() {
         if (!raw) return;
         const p = JSON.parse(raw);
         if (!p || typeof p !== 'object') return;
-        ['userName', 'group', 'avatarUrl', 'dormId', 'campusId', 'customHome', 'role', 'taskSort', 'aiScenario'].forEach(k => {
+        ['userName', 'group', 'dormId', 'campusId', 'customHome', 'role', 'taskSort', 'aiScenario'].forEach(k => {
             if (p[k] !== undefined) S[k] = p[k];
         });
         if (p.subjectMultipliers && typeof p.subjectMultipliers === 'object') {
@@ -410,6 +431,24 @@ function loadLocalState() {
         if (Array.isArray(p.notifs) && p.notifs.length) S.notifs = p.notifs;
         if (Array.isArray(p.ev)) S.ev = p.ev.filter(e => e && e.k === 'own');
         if (Array.isArray(p.tasks) && p.tasks.length) S.tasks = p.tasks;
+        S.avatarUrl = avatarFor(S.userName, S.group);
+    } catch (_) { }
+}
+
+async function fetchProfileAvatar(name, group) {
+    if (!name || !group) return;
+    try {
+        const res = await fetch(`/api/session?full_name=${encodeURIComponent(name)}&group_code=${encodeURIComponent(group)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const url = data && data.user ? (data.user.avatar_url || '') : '';
+        if (url && !S.avatarUrl && S.userName === name && S.group === group) {
+            S.avatarUrl = url;
+            saveAvatarFor(name, group, url);
+            saveLocalState();
+            if (!$('#auth').hidden) renderAuthCard();
+            else render();
+        }
     } catch (_) { }
 }
 
@@ -1878,10 +1917,12 @@ function enterAppWithUser(fullName, groupCode) {
 
     S.userName = name;
     S.group = group;
+    S.avatarUrl = avatarFor(name, group);
     if (S.notifs[0]) S.notifs[0].title = `Староста группы ${S.group}`;
     S.showWelcomeBadge = true;
     saveLocalState();
     persistSessionToServer();
+    fetchProfileAvatar(name, group);
     auth();
     const dateStr = formatDateIso(S.monthIdx, S.selectedDayNum);
     loadSchedule(S.group, 'study', dateStr);
@@ -1919,6 +1960,7 @@ const A = {
     logout() {
         S.userName = '';
         S.group = '';
+        S.avatarUrl = '';
         S.selectedStudent = '';
         S.manualName = '';
         S.groupStudents = [];
@@ -2382,6 +2424,7 @@ document.addEventListener('change', e => {
         const reader = new FileReader();
         reader.onload = ev => {
             S.avatarUrl = ev.target.result;
+            saveAvatarFor(S.userName, S.group, S.avatarUrl);
             saveLocalState();
             persistSessionToServer();
             if (!$('#auth').hidden) renderAuthCard();
@@ -2672,5 +2715,6 @@ document.addEventListener('input', e => {
     auth();
     if (S.userName && S.group) {
         loadSchedule(S.group, 'study', formatDateIso(S.monthIdx, S.selectedDayNum));
+        fetchProfileAvatar(S.userName, S.group);
     }
 })();

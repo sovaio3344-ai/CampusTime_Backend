@@ -348,7 +348,7 @@ p {
     bottom: -18px;
     width: 250px;
     height: 600px;
-    animation: flagSway 7s ease-in-out infinite alternate;
+    animation: flagSway 26s ease-in-out infinite alternate;
 }
 
 .flag-left {
@@ -359,16 +359,16 @@ p {
 .flag-right {
     right: -20px;
     transform-origin: bottom right;
-    animation-delay: -3.5s;
+    animation-delay: -13s;
 }
 
 @keyframes flagSway {
     0% {
-        transform: rotate(-1.5deg);
+        transform: rotate(-0.15deg);
     }
 
     100% {
-        transform: rotate(2deg);
+        transform: rotate(0.18deg);
     }
 }
 
@@ -2648,16 +2648,16 @@ nav .on::before {
 
 .flag-left,
 .flag-right {
-    animation-duration: 18s;
+    animation-duration: 26s;
 }
 
 @keyframes flagSway {
     0% {
-        transform: rotate(-0.45deg);
+        transform: rotate(-0.15deg);
     }
 
     100% {
-        transform: rotate(0.5deg);
+        transform: rotate(0.18deg);
     }
 }
 
