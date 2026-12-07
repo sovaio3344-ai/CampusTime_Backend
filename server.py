@@ -24,7 +24,9 @@ app = Flask(__name__, static_folder=".", static_url_path="")
 CORS(app)
 
 api = API() if API else None
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "campustime.db")
+DB_PATH = os.environ.get("CAMPUSTIME_DB") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "campustime.db"
+)
 
 _CACHE = {
     "groups": None,

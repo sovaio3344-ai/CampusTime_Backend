@@ -1,0 +1,3 @@
+run:
+  containerPort: 5000
+  persistenceMount: /data

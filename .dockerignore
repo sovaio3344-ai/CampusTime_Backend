@@ -1,0 +1,5 @@
+campustime.db
+.tmpdebug
+.git
+__pycache__
+*.pyc
