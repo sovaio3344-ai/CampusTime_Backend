@@ -72,9 +72,16 @@ def init_db():
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 tag TEXT DEFAULT 'От старосты',
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                expires_at TEXT DEFAULT ''
             )
             """)
+        try:
+            conn.execute(
+                "ALTER TABLE group_announcements ADD COLUMN expires_at TEXT DEFAULT ''"
+            )
+        except sqlite3.OperationalError:
+            pass
         conn.execute("""
             CREATE TABLE IF NOT EXISTS schedule_overrides (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -502,6 +509,7 @@ def headman_announce():
     title = (payload.get("title") or "").strip()
     body = (payload.get("body") or "").strip()
     tag = (payload.get("tag") or "От старосты").strip()
+    expires_at = (payload.get("expires_at") or "").strip()
     now_iso = datetime.utcnow().strftime("%d.%m %H:%M")
 
     if not group_code or not title or not body:
@@ -510,16 +518,58 @@ def headman_announce():
     with get_db() as conn:
         cur = conn.execute(
             """
-            INSERT INTO group_announcements (group_code, author_name, title, body, tag, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO group_announcements (group_code, author_name, title, body, tag, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (group_code, author_name, title, body, tag, now_iso),
+            (group_code, author_name, title, body, tag, now_iso, expires_at),
         )
         conn.commit()
         row = conn.execute(
             "SELECT * FROM group_announcements WHERE id = ?", (cur.lastrowid,)
         ).fetchone()
         return jsonify({"ok": True, "announcement": dict(row)}), 201
+
+
+@app.route("/api/headman/announcements", methods=["GET"])
+def headman_announcements():
+    group_code = (request.args.get("group_code") or "").strip()
+    if not group_code:
+        return jsonify({"announcements": []})
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM group_announcements WHERE group_code = ? ORDER BY id DESC LIMIT 30",
+            (group_code,),
+        ).fetchall()
+    now = datetime.utcnow()
+    active = []
+    for row in rows:
+        exp = (row["expires_at"] or "").strip()
+        if exp:
+            try:
+                exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00")).replace(tzinfo=None)
+                if exp_dt <= now:
+                    continue
+            except ValueError:
+                pass
+        active.append(dict(row))
+    return jsonify({"announcements": active})
+
+
+@app.route("/api/headman/announce/<int:ann_id>", methods=["DELETE"])
+def headman_delete_announcement(ann_id):
+    group_code = (request.args.get("group_code") or "").strip()
+    with get_db() as conn:
+        if group_code:
+            cur = conn.execute(
+                "DELETE FROM group_announcements WHERE id = ? AND group_code = ?",
+                (ann_id, group_code),
+            )
+        else:
+            cur = conn.execute(
+                "DELETE FROM group_announcements WHERE id = ?", (ann_id,)
+            )
+        conn.commit()
+    return jsonify({"ok": True, "deleted": cur.rowcount})
 
 
 def _teacher_name(value) -> str:

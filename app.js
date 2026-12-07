@@ -12,7 +12,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[m]));
 
-const T = 2, NOW = '09:20', NM = T * 1440 + mins(NOW);
+const pad2 = n => String(n).padStart(2, '0');
+const isoOfDate = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const hhmmNow = (d = new Date()) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const TODAY_ISO = isoOfDate(new Date());
 const STORAGE_KEY = 'campustime_state_v1';
 const THEMES = ['light', 'dark', 'obsidian', 'forest'];
 const ACCENT_SWATCHES = [
@@ -97,6 +100,11 @@ const MONTHS = (() => {
     });
 })();
 const CURRENT_MONTH_IDX = 1;
+const todayMonthIdx = () => {
+    const now = new Date();
+    const idx = MONTHS.findIndex(m => m.year === now.getFullYear() && m.month0 === now.getMonth());
+    return idx >= 0 ? idx : CURRENT_MONTH_IDX;
+};
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const DAYS = DAYS_SHORT.map((d, i) => [d, i + 30, 'ноя']);
@@ -335,7 +343,7 @@ const S = {
     aiScenario: 'wake',
     taskSort: 'prio',
     monthIdx: CURRENT_MONTH_IDX,
-    selectedDayNum: 2,
+    selectedDayNum: new Date().getDate(),
     role: 's',
     off: false,
     dormId: 'd3',
@@ -358,20 +366,15 @@ const S = {
         'Программирование': 1.0,
         'Офисные приложения': 1.0
     },
-    notifs: [
-        { id: 3, kind: 'staff', title: 'Староста группы 261-333', text: 'Объявления старосты и куратора о переносах занятий, зачётах и организационных встречах.', time: 'От старосты', unread: true },
-        { id: 1, kind: 'lab', title: 'Сдача лабораторной работы №3 по Программированию', text: 'Временное напоминание: срок сдачи в пятницу до 23:59.', time: 'Временное · до 04.12', unread: true },
-        { id: 2, kind: 'lab', title: 'Лабораторная работа №2 по Офисным приложениям', text: 'Временное напоминание: проверьте оформление перед отправкой.', time: 'Временное · до 06.12', unread: false }
-    ],
+    notifs: [],
     remoteStudyDays: {},
+    baseStudyDays: {},
     remoteSessionDays: {},
     remoteTeacherDays: {},
     ev: [],
     sessionEv: [],
-    tasks: [
-        { id: 1, t: 'Лабораторная работа №3', dat: 'лабораторной работы №3', c: 'Программирование', dl: [4, '23:59'], d: 4, n: 37, lastFeedback: '' },
-        { id: 2, t: 'Лабораторная работа №2', dat: 'лабораторной работы №2', c: 'Офисные приложения', dl: [6, '23:59'], d: 3, n: 52, lastFeedback: '' }
-    ]
+    taskForm: false,
+    tasks: []
 };
 
 const AVATARS_KEY = 'campustime_avatars_v1';
@@ -428,9 +431,17 @@ function loadLocalState() {
         if (p.subjectMultipliers && typeof p.subjectMultipliers === 'object') {
             S.subjectMultipliers = { ...S.subjectMultipliers, ...p.subjectMultipliers };
         }
-        if (Array.isArray(p.notifs) && p.notifs.length) S.notifs = p.notifs;
+        if (Array.isArray(p.notifs)) {
+            S.notifs = p.notifs.filter(n => {
+                if (!n || n.id == null) return false;
+                const idStr = String(n.id);
+                const isNew = idStr.startsWith('ann-') || Number(n.id) > 1e12;
+                if (!isNew) return false;
+                return !n.expiresAt || n.expiresAt > Date.now();
+            });
+        }
         if (Array.isArray(p.ev)) S.ev = p.ev.filter(e => e && e.k === 'own');
-        if (Array.isArray(p.tasks) && p.tasks.length) S.tasks = p.tasks;
+        if (Array.isArray(p.tasks)) S.tasks = p.tasks.filter(t => t && t.t && t.dlIso);
         S.avatarUrl = avatarFor(S.userName, S.group);
     } catch (_) { }
 }
@@ -510,7 +521,7 @@ function getTopTwoRoutes() {
     }
 
     const altMins = base + 6;
-    const nowM = mins(NOW);
+    const nowM = mins(hhmmNow());
 
     const originTitle = S.dormId === 'home'
         ? (S.customHome || 'Домашний адрес')
@@ -779,23 +790,11 @@ function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
             : S.remoteStudyDays;
 
     if (remoteMap && Array.isArray(remoteMap[iso])) {
-        const mapped = remoteMap[iso].map((item, idx) => {
-            const parts = String(item.time || '09:00-10:30').split('-');
-            return {
-                id: `rem-${mode}-${iso}-${idx}`,
-                d: weekdayForDate(monthIdx, dayNum),
-                s: (parts[0] || '09:00').trim(),
-                e: (parts[1] || '10:30').trim(),
-                t: item.subject || 'Занятие',
-                r: Array.isArray(item.audience) && item.audience.length ? `ауд. ${item.audience.join(', ')}` : '',
-                k: 'pair',
-                st: '',
-                rep: '',
-                w: 0,
-                dateIso: iso,
-                ty: item.type || ''
-            };
-        });
+        const mapped = remoteMap[iso].map((item, idx) => ({
+            ...remoteItemToEvent(item, iso, idx),
+            id: `rem-${mode}-${iso}-${idx}`,
+            d: weekdayForDate(monthIdx, dayNum)
+        }));
         const customOwn = mode === 'teacher' ? [] : S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
         return sorted([...mapped, ...customOwn]);
     }
@@ -912,6 +911,20 @@ async function fetchTeachersCatalog(q = '') {
     } catch (_) { }
 }
 
+async function loadBaseSchedule(group) {
+    const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!grp) return;
+    try {
+        const res = await fetch(`/schedule?group=${encodeURIComponent(grp)}&mode=study&date=${encodeURIComponent(TODAY_ISO)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.days && typeof data.days === 'object') {
+            S.baseStudyDays = { ...data.days };
+            render();
+        }
+    } catch (_) { }
+}
+
 async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherOverride = '') {
     const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
     const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
@@ -919,12 +932,17 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
 
     const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
     const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
+    S.schedSeq = S.schedSeq && typeof S.schedSeq === 'object' ? S.schedSeq : {};
+    const reqId = (S.schedSeq[mode] || 0) + 1;
+    S.schedSeq[mode] = reqId;
 
     try {
         const url = `/schedule?group=${encodeURIComponent(grp)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
         const response = await fetch(url);
         if (!response.ok) throw new Error('Локальный /schedule недоступен');
         const data = await response.json();
+        if (reqId !== S.schedSeq[mode]) return;
+        const groupChanged = mode === 'study' && grp !== S.group;
 
         if (Array.isArray(data.teachers) && data.teachers.length) {
             const byName = new Map(S.knownTeachers.map(t => [t.full, t]));
@@ -932,12 +950,18 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
             S.knownTeachers = [...byName.values()].sort((a, b) => String(a.short).localeCompare(String(b.short), 'ru'));
         }
         if (data && data.days && typeof data.days === 'object') {
-            if (mode === 'session') S.remoteSessionDays = { ...data.days };
-            else if (mode === 'teacher') S.remoteTeacherDays = { ...data.days };
-            else S.remoteStudyDays = { ...data.days };
+            if (groupChanged) {
+                S.remoteStudyDays = {};
+                S.remoteSessionDays = {};
+                S.remoteTeacherDays = {};
+            }
+            if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
+            else if (mode === 'teacher') S.remoteTeacherDays = { ...S.remoteTeacherDays, ...data.days };
+            else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
         }
         if (mode === 'study') {
             S.ev = S.ev.filter(e => e.k === 'own');
+            if (groupChanged) loadBaseSchedule(grp);
         }
         if (grp && mode !== 'teacher') S.group = grp;
         render();
@@ -946,6 +970,31 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
 
     render();
 }
+
+async function loadAnnouncements(group) {
+    if (!group) return;
+    try {
+        const res = await fetch(`/api/headman/announcements?group_code=${encodeURIComponent(group)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data.announcements) ? data.announcements : [];
+        const mapped = list
+            .filter(a => !a.expires_at || Date.parse(a.expires_at) > Date.now())
+            .map(a => ({
+                id: `ann-${a.id}`,
+                kind: 'staff',
+                title: `${a.tag || 'От старосты'}: ${a.title || ''}`,
+                text: a.body || '',
+                time: a.created_at ? `от ${a.created_at}` : '',
+                expiresAt: a.expires_at ? Date.parse(a.expires_at) : 0,
+                unread: false
+            }));
+        S.notifs = [...mapped, ...S.notifs.filter(n => !String(n.id).startsWith('ann-'))];
+        saveLocalState();
+        render();
+    } catch (_) { }
+}
+
 const TOUR = [
     ['Расчёт подъёма и выхода', 'Определяет время пробуждения и выхода с учётом пути от общежития или домашнего адреса и запаса на дорогу.', 'tab', 'home', 'Главная'],
     ['Маршруты до корпусов', 'Показывает топ-2 варианта дороги с пересадками как в Яндекс.Картах и автоматически подставляет время пути.', 'tab', 'nav', 'Навигация'],
@@ -1032,24 +1081,50 @@ function subjectCoeff(task) {
 }
 
 const est = k => Number((k.d * 1.5 * subjectCoeff(k)).toFixed(1));
-const dlT = k => (k.dl[0] === T ? 'Сегодня' : k.dl[0] === T + 1 ? 'Завтра' : DAYS[k.dl[0]][0]) + ', ' + k.dl[1];
+
+const taskDueDate = k => {
+    if (!k || !k.dlIso) return null;
+    const d = new Date(`${k.dlIso}T${k.dlTime || '23:59'}`);
+    return isNaN(d.getTime()) ? null : d;
+};
+const dayDiff = d => {
+    const a = new Date(); a.setHours(0, 0, 0, 0);
+    const b = new Date(d); b.setHours(0, 0, 0, 0);
+    return Math.round((b - a) / 86400000);
+};
+const fmtDateTime = d => `${d.getDate()} ${RU_MONTHS_GEN[d.getMonth()]}, ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const dlT = k => {
+    const d = taskDueDate(k);
+    if (!d) return 'без срока';
+    const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const diff = dayDiff(d);
+    if (diff === 0) return `Сегодня, ${time}`;
+    if (diff === 1) return `Завтра, ${time}`;
+    if (diff === -1) return `Вчера, ${time}`;
+    return `${d.getDate()} ${RU_MONTHS_GEN[d.getMonth()]}, ${time}`;
+};
 
 function prio(k) {
-    const abs = k.dl[0] * 1440 + mins(k.dl[1]);
-    const hoursLeft = Math.max(1, (abs - NM) / 60);
-    const r = est(k) / hoursLeft;
-    const st = abs - est(k) * 120;
+    const due = taskDueDate(k);
+    const estH = est(k);
+    if (!due) return { r: 0, lbl: 'Без срока', start: 'укажите срок' };
+    const hoursLeft = Math.max(1, (due.getTime() - Date.now()) / 3600000);
+    const r = estH / hoursLeft;
+    const startAt = new Date(due.getTime() - estH * 120 * 60000);
     return {
         r,
         lbl: r >= .15 ? 'Срочно' : r >= .04 ? 'Скоро' : 'В планах',
-        start: st <= NM ? 'уже пора начинать' : DAYS[Math.floor(st / 1440)][0] + ' ' + fmt(floor5(st))
+        start: startAt.getTime() <= Date.now() ? 'уже пора начинать' : fmtDateTime(startAt)
     };
 }
 
 function ranked() {
     const list = S.tasks.slice();
     if (S.taskSort === 'deadline') {
-        return list.sort((a, b) => (a.dl[0] * 1440 + mins(a.dl[1])) - (b.dl[0] * 1440 + mins(b.dl[1])));
+        return list.sort((a, b) => {
+            const da = taskDueDate(a), db = taskDueDate(b);
+            return (da ? da.getTime() : Infinity) - (db ? db.getTime() : Infinity);
+        });
     }
     if (S.taskSort === 'diff') return list.sort((a, b) => b.d - a.d);
     if (S.taskSort === 'hours') return list.sort((a, b) => est(b) - est(a));
@@ -1058,15 +1133,60 @@ function ranked() {
 
 const pairs = (d, w = 0) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.k === 'pair' && x.st !== 'x'));
 
+function remoteItemToEvent(item, iso, idx) {
+    const parts = String(item.time || '09:00-10:30').split('-');
+    return {
+        id: `rem-${iso}-${idx}`,
+        d: 0,
+        s: (parts[0] || '09:00').trim(),
+        e: (parts[1] || '10:30').trim(),
+        t: item.subject || 'Занятие',
+        r: Array.isArray(item.audience) && item.audience.length ? `ауд. ${item.audience.join(', ')}` : '',
+        k: 'pair',
+        st: '',
+        rep: '',
+        w: 0,
+        dateIso: iso,
+        ty: item.type || ''
+    };
+}
+
+function dayPairsForIso(iso) {
+    const list = (S.baseStudyDays && S.baseStudyDays[iso]) || (S.remoteStudyDays && S.remoteStudyDays[iso]);
+    if (!Array.isArray(list)) return [];
+    return sorted(list.map((item, idx) => remoteItemToEvent(item, iso, idx)));
+}
+
+function nextLessonInfo() {
+    const now = new Date();
+    const nowAbs = now.getHours() * 60 + now.getMinutes();
+    for (let off = 0; off < 10; off++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off);
+        for (const p of dayPairsForIso(isoOfDate(d))) {
+            const startAbs = off * 1440 + mins(p.s);
+            if (startAbs > nowAbs) return { p, gap: startAbs - nowAbs, dayOffset: off };
+        }
+    }
+    return null;
+}
+
+const isNotifExpired = n => !!(n && n.expiresAt && n.expiresAt <= Date.now());
+const notifTimeLabel = n => {
+    if (n && n.expiresAt) return `Временно · до ${fmtDateTime(new Date(n.expiresAt))}`;
+    return (n && n.time) || '';
+};
+
 const headmanControl = () => `
   <label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>
   ${S.role === 'm' ? `<button type="button" class="ghost" data-a="open-headman" style="justify-self:start; margin-top:4px;">Открыть панель старосты</button>` : ''}
 `;
 
-const evH = (x, hl) => `<li class="ev ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+const evH = (x, hl) => `<li class="ev ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${x.ty ? `<em class="bd ${/лаб/i.test(x.ty) ? 'w' : ''}">${esc(x.ty)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 
 function wakeInfo() {
-    const p = pairs(T + 1, 0)[0];
+    const tmr = new Date();
+    tmr.setDate(tmr.getDate() + 1);
+    const p = dayPairsForIso(isoOfDate(tmr))[0];
     if (!p) return null;
     const baseWay = baseTravelMins();
     const minsWay = travelMins();
@@ -1142,11 +1262,23 @@ function renderStudentGrowthStats() {
 
 function buildSmartAiRecommendation() {
     const top = ranked()[0];
+    if (!top) {
+        return { top: null, p: { lbl: '—', start: '—' }, estHours: 0, coeff: 1, freeDayName: DAYS_SHORT[5], rationale: '' };
+    }
     const p = prio(top);
     const coeff = subjectCoeff(top);
     const estHours = est(top);
-    const freeDayIdx = [5, 6, 0, 2, 1, 4, 3].find(idx => pairs(idx, 0).length <= 1) ?? 5;
-    const freeDayName = DAYS_SHORT[freeDayIdx];
+    let freeDayName = DAYS_SHORT[5];
+    let bestLoad = Infinity;
+    for (let i = 0; i < 7; i++) {
+        const d = new Date();
+        d.setDate(d.getDate() + i);
+        const load = dayPairsForIso(isoOfDate(d)).length;
+        if (load < bestLoad) {
+            bestLoad = load;
+            freeDayName = DAYS_SHORT[(d.getDay() + 6) % 7];
+        }
+    }
 
     let rationale = `Срок сдачи ${dlT(top).toLowerCase()}, трудоёмкость ~${estHours} ч (коэффициент предмета ${coeff.toFixed(2)}×).`;
     if (top.lastFeedback === 'harder') rationale += ' Оценка увеличена после отзыва «Было сложнее».';
@@ -1171,7 +1303,17 @@ function getAiScenarioInsight(code) {
         };
     }
     if (code === 'tasks') {
-        const k = ranked()[0], p = prio(k);
+        const k = ranked()[0];
+        if (!k) {
+            return {
+                title: 'Заданий пока нет',
+                text: 'Добавьте свои задания с датой сдачи на вкладке «Задания» — приложение рассчитает приоритет, трудоёмкость и время старта.',
+                src: [sd],
+                conf: off ? 70 : 97,
+                act: ['tab', 'tasks', 'Перейти к заданиям']
+            };
+        }
+        const p = prio(k);
         return {
             title: `Разбор дедлайна: ${k.t}`,
             text: `Предмет «${k.c}», сдача ${dlT(k).toLowerCase()}. Прогноз трудоёмкости ~${est(k)} ч (сложность ${k.d.toFixed(1)} из 5, коэф. ${subjectCoeff(k).toFixed(2)}×). Начать стоит не позже: ${p.start}.`,
@@ -1214,12 +1356,18 @@ function getAiScenarioInsight(code) {
 
 const V = {
     home() {
-        const td = pairs(T, 0);
-        const nx = td.find(x => x.s > NOW);
-        const first = td.find(x => x.e > NOW);
+        const todayIso = isoOfDate(new Date());
+        const nowHM = hhmmNow();
+        const td = sorted([
+            ...dayPairsForIso(todayIso),
+            ...S.ev.filter(x => x.k === 'own' && x.dateIso === todayIso)
+        ]);
+        const nx = nextLessonInfo();
+        const first = td.find(x => x.e > nowHM);
         const top = ranked()[0];
-        const p = prio(top);
-        const gap = nx ? mins(nx.s) - mins(NOW) : 0;
+        const p = top ? prio(top) : { lbl: '', start: '' };
+        const gap = nx ? nx.gap : 0;
+        const gapTxt = nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + (gap % 60) + ' мин' : '—';
         const greeting = getDayGreeting();
         const firstName = getFirstName(S.userName);
 
@@ -1234,7 +1382,7 @@ const V = {
         <div class="stats">
             <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${td.length}</b><span>${pl(td.length, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
             <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>задания в работе</span></div></div>
-            <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + gap % 60 + ' мин' : '—'}</b><span>до следующего занятия</span></div></div>
+            <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${gapTxt}</b><span>${nx && nx.dayOffset ? 'до занятия завтра' : 'до следующего занятия'}</span></div></div>
         </div>
 
         <div class="cols">
@@ -1245,11 +1393,15 @@ const V = {
             <div class="stack">
                 <div class="card">
                     <div class="row" style="margin-bottom:16px"><h2>Мои задания</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
-                    <div class="dl">
+                    ${top ? `<div class="dl">
                         <span class="ico">${ic('clock')}</span>
                         <div><b>${esc(top.t)}</b><br><span class="mu" style="font-size:13px">${esc(top.c)}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${esc(dlT(top))}</em></div>
                     </div>
-                    <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}</p>
+                    <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}</p>` : `<div class="dl">
+                        <span class="ico">${ic('tasks')}</span>
+                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте свою работу и срок сдачи — приложение подскажет, когда начинать.</span></div>
+                    </div>
+                    <button type="button" class="btn sm" data-a="tab" data-v="tasks" style="margin-top:12px; width:100%;">+ Добавить задание</button>`}
                 </div>
 
                 <div class="card dark">
@@ -1290,8 +1442,11 @@ const V = {
  <div class="note">
    <span class="ico">${ic('tasks')}</span>
    <div>
-     <b>Приоритет: ${esc(smart.top.t)} (${esc(smart.p.lbl)})</b><br>
-     <span class="mu">${esc(smart.rationale)} Старт не позже: ${esc(smart.p.start)} · Удобный день для разгрузки: ${esc(smart.freeDayName)}.</span>
+     ${smart.top ? `<b>Приоритет: ${esc(smart.top.t)} (${esc(smart.p.lbl)})</b><br>
+     <span class="mu">${esc(smart.rationale)} Старт не позже: ${esc(smart.p.start)} · Удобный день для разгрузки: ${esc(smart.freeDayName)}.</span>`
+        : `<b>Заданий пока нет</b><br>
+     <span class="mu">Добавьте задание со сроком сдачи — здесь появится расчёт приоритета и времени старта.</span>
+     <div style="margin-top:8px;"><button type="button" class="ghost" data-a="tab" data-v="tasks">+ Добавить задание</button></div>`}
    </div>
  </div>
 </div>
@@ -1335,7 +1490,8 @@ ${renderStudentGrowthStats()}`;
         const wd = weekdayForDate(S.monthIdx, safeDay);
         const list = eventsForDate(S.monthIdx, safeDay, S.calMode);
         const fp = list.find(x => x.k === 'pair' && x.st !== 'x');
-        const first = (S.monthIdx === CURRENT_MONTH_IDX && safeDay === 2 && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
+        const isToday = S.monthIdx === todayMonthIdx() && safeDay === new Date().getDate();
+        const first = (isToday && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > hhmmNow()) : null;
         const w = wakeInfo();
         const minsWay = travelMins();
 
@@ -1344,16 +1500,19 @@ ${renderStudentGrowthStats()}`;
             cells.push(`<div class="cal-cell muted"></div>`);
         }
         for (let day = 1; day <= m.totalDays; day++) {
+            const iso = formatDateIso(S.monthIdx, day);
             const dayEvs = eventsForDate(S.monthIdx, day, S.calMode).filter(x => x.st !== 'x');
             const hasEv = dayEvs.length > 0;
             const hasPair = dayEvs.some(x => x.k === 'pair');
             const hasLab = dayEvs.some(x => x.k === 'pair' && /лаб/i.test(`${x.ty || ''} ${x.t || ''}`));
             const hasOwn = dayEvs.some(x => x.k === 'own');
+            const hasDl = S.tasks.some(k => k.dlIso === iso && taskDueDate(k));
             const isSel = day === safeDay;
             const marks = [
                 hasPair ? '<i class="cal-mark dot" title="Есть пары"></i>' : '',
-                hasLab ? '<i class="cal-mark sq lab" title="Лабораторная работа"></i>' : '',
-                hasOwn ? '<i class="cal-mark sq ev" title="Важное событие"></i>' : ''
+                hasLab ? '<i class="cal-mark bang" title="Лабораторная работа">!</i>' : '',
+                hasOwn ? '<i class="cal-mark sq own" title="Важное событие"></i>' : '',
+                hasDl ? '<i class="cal-mark tri" title="Срок сдачи задания"></i>' : ''
             ].join('');
             cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}${marks ? `<span class="cal-marks">${marks}</span>` : ''}</button>`);
         }
@@ -1397,6 +1556,12 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
     </div>
     <div class="cal-weekdays">${DAYS_SHORT.map(d => `<span>${d}</span>`).join('')}</div>
     <div class="cal-grid">${cells.join('')}</div>
+    <div class="cal-legend">
+      <span><i class="cal-mark dot"></i>Занятия</span>
+      <span><i class="cal-mark bang">!</i>Лабораторная</span>
+      <span><i class="cal-mark sq own"></i>Событие</span>
+      <span><i class="cal-mark tri"></i>Срок задания</span>
+    </div>
   </div>
   <div class="card cal-day-card">
     <div class="row">
@@ -1410,22 +1575,42 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
         <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${esc(fp.s)}</i>
       </div>
     </div>` : ''}
-    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== CURRENT_MONTH_IDX || safeDay !== 2 || x === first))).join('') : `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть все его пары по всем группам.' : 'В этот день занятий и событий нет.'}</li>`}</ul>
+    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') : `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть все его пары по всем группам.' : 'В этот день занятий и событий нет.'}</li>`}</ul>
   </div>
 </div>`;
     },
     tasks() {
+        const list = ranked();
+        const diffOptions = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${n} из 5</option>`).join('');
         return `<div class="row" style="margin-bottom:6px;">
           <h1>Мои задания</h1>
-          <div class="mode-switch" role="group" aria-label="Сортировка заданий">
-            <button type="button" class="mode-btn ${S.taskSort === 'prio' ? 'on' : ''}" data-a="task-sort" data-v="prio">По приоритету</button>
-            <button type="button" class="mode-btn ${S.taskSort === 'deadline' ? 'on' : ''}" data-a="task-sort" data-v="deadline">По сроку</button>
-            <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="task-sort" data-v="diff">По сложности</button>
-            <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <div class="mode-switch" role="group" aria-label="Сортировка заданий">
+              <button type="button" class="mode-btn ${S.taskSort === 'prio' ? 'on' : ''}" data-a="task-sort" data-v="prio">По приоритету</button>
+              <button type="button" class="mode-btn ${S.taskSort === 'deadline' ? 'on' : ''}" data-a="task-sort" data-v="deadline">По сроку</button>
+              <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="task-sort" data-v="diff">По сложности</button>
+              <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
+            </div>
+            <button type="button" class="btn sm" data-a="task-form">${S.taskForm ? 'Закрыть' : '+ Задание'}</button>
           </div>
         </div>
-        <p class="mu">Порядок можно менять по приоритету, сроку сдачи, сложности или оценке часов. Отметки сложности уточняют прогноз.</p>
-        <div class="card" style="margin-top:20px">${ranked().map(k => {
+        <p class="mu">Добавьте свои работы и сроки сдачи — приложение рассчитает приоритет, трудоёмкость и время старта. Отметки сложности уточняют прогноз.</p>
+        ${S.taskForm ? `<div class="card" style="margin-top:16px">
+          <div class="f" style="margin-top:0">
+            <label>Название<input id="tk-t" placeholder="Например: Лабораторная работа №4"></label>
+            <div class="f2">
+              <label>Предмет<input id="tk-c" placeholder="Например: Программирование"></label>
+              <label>Сложность<select id="tk-d">${diffOptions}</select></label>
+            </div>
+            <div class="f2">
+              <label>Дата сдачи<input id="tk-date" type="date" value="${TODAY_ISO}"></label>
+              <label>Время<input id="tk-time" type="time" value="23:59"></label>
+            </div>
+            <div class="err" id="tk-err"></div>
+            <button type="button" class="btn" data-a="add-task">Сохранить задание</button>
+          </div>
+        </div>` : ''}
+        <div class="card" style="margin-top:20px">${list.length ? list.map(k => {
             const p = prio(k);
             const coeff = subjectCoeff(k);
             return `<div class="task">
@@ -1437,9 +1622,10 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
                 <button class="ghost" data-a="fb" data-v="${k.id}:easier">Было легче</button>
                 <button class="ghost" data-a="fb" data-v="${k.id}:expected">Как ожидал</button>
                 <button class="ghost" data-a="fb" data-v="${k.id}:harder">Было сложнее</button>
+                <button class="ghost" data-a="del-task" data-v="${k.id}">Удалить</button>
               </div>
             </div>`;
-        }).join('')}</div>`;
+        }).join('') : `<div class="mu" style="padding:22px 12px; text-align:center;">Пока нет заданий. Нажмите «+ Задание», чтобы добавить свою работу и срок сдачи.</div>`}</div>`;
     },
     nav() {
         const w = wakeInfo();
@@ -1679,6 +1865,7 @@ function renderAllRewardsModal() {
 function renderNotifsModal() {
     const box = $('#nc');
     if (!box) return;
+    S.notifs = S.notifs.filter(n => !isNotifExpired(n));
     const ordered = S.notifs.slice().sort((a, b) => (b.kind === 'staff' ? 1 : 0) - (a.kind === 'staff' ? 1 : 0));
 
     if (S.allRewardsOpen) {
@@ -1690,25 +1877,33 @@ function renderNotifsModal() {
       <div class="row">
         <div>
           <h2>Уведомления</h2>
-          <span class="mu" style="font-size:12px;">Сообщения старосты сверху, ниже — напоминания о работах</span>
+          <span class="mu" style="font-size:12px;">Сообщения старосты сверху, ниже — напоминания. Временные исчезают сами.</span>
         </div>
         <button type="button" class="ghost" data-a="close-notifs">✕</button>
       </div>
       <div class="notif-list">
-        ${ordered.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : 'staff'} ${n.unread ? 'unread' : ''}">
+        ${ordered.length ? ordered.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : 'staff'} ${n.unread ? 'unread' : ''}">
           <div class="notif-meta">
             <em class="bd ${n.kind === 'lab' ? 'w' : 'ok'}">${n.kind === 'lab' ? 'Задание' : 'От старосты'}</em>
-            <span>${esc(n.time || '')}</span>
+            <span class="notif-meta-right">
+              <span>${esc(notifTimeLabel(n))}</span>
+              <button type="button" class="ghost notif-del" data-a="del-notif" data-v="${esc(String(n.id))}" title="Удалить уведомление" aria-label="Удалить уведомление">✕</button>
+            </span>
           </div>
           <b style="font-size:14px;">${esc(n.title)}</b>
           <span class="mu" style="font-size:13px;">${esc(n.text)}</span>
-        </div>`).join('')}
+        </div>`).join('') : '<div class="mu" style="padding:18px 4px; text-align:center;">Уведомлений нет.</div>'}
       </div>
       <div class="row" style="gap:10px;">
         <button type="button" class="ghost" data-a="read-notifs" style="flex:1;">Отметить прочитанным</button>
         <button type="button" class="btn sm" data-a="close-notifs">Закрыть</button>
       </div>
     `;
+}
+
+function defaultAnnounceExpiry() {
+    const d = new Date(Date.now() + 24 * 3600000);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T23:59`;
 }
 
 function renderHeadmanModal() {
@@ -1718,7 +1913,7 @@ function renderHeadmanModal() {
       <div class="row">
         <div>
           <h2>Панель старосты · ${esc(S.group)}</h2>
-          <span class="mu" style="font-size:12px;">Объявление уйдёт в ленту группы и сохранится в базе</span>
+          <span class="mu" style="font-size:12px;">Объявление уйдёт в ленту группы, а после указанного времени исчезнет из уведомлений</span>
         </div>
         <button type="button" class="ghost" data-a="close-headman">✕</button>
       </div>
@@ -1736,6 +1931,9 @@ function renderHeadmanModal() {
         </label>
         <label>Текст сообщения
           <textarea id="hm-body" rows="3" placeholder="Укажите аудиторию, время или детали для группы..."></textarea>
+        </label>
+        <label>Уведомление временное — действует до
+          <input id="hm-until" type="datetime-local" value="${defaultAnnounceExpiry()}">
         </label>
         <div class="err" id="hm-err"></div>
       </div>
@@ -1918,13 +2116,14 @@ function enterAppWithUser(fullName, groupCode) {
     S.userName = name;
     S.group = group;
     S.avatarUrl = avatarFor(name, group);
-    if (S.notifs[0]) S.notifs[0].title = `Староста группы ${S.group}`;
     S.showWelcomeBadge = true;
     saveLocalState();
     persistSessionToServer();
     fetchProfileAvatar(name, group);
+    loadAnnouncements(group);
     auth();
     const dateStr = formatDateIso(S.monthIdx, S.selectedDayNum);
+    loadBaseSchedule(S.group);
     loadSchedule(S.group, 'study', dateStr);
     syncAutoRouteDuration();
 }
@@ -2228,7 +2427,7 @@ const A = {
         const delta = a[1] === 'easier' ? -0.5 : a[1] === 'harder' ? 0.5 : 0;
         k.d = Math.max(1, Math.min(5, Number((k.d + delta).toFixed(1))));
         k.lastFeedback = a[1] || '';
-        k.n++;
+        k.n = (k.n || 0) + 1;
         saveLocalState();
         persistSessionToServer();
         render();
@@ -2258,6 +2457,44 @@ const A = {
         render();
         toast('Все уведомления прочитаны');
     },
+    'del-notif'(v) {
+        const id = String(v || '');
+        S.notifs = S.notifs.filter(n => String(n.id) !== id);
+        if (id.startsWith('ann-')) {
+            fetch(`/api/headman/announce/${id.slice(4)}?group_code=${encodeURIComponent(S.group)}`, { method: 'DELETE' }).catch(() => { });
+        }
+        saveLocalState();
+        renderNotifsModal();
+        render();
+        toast('Уведомление удалено');
+    },
+    'task-form'() {
+        S.taskForm = !S.taskForm;
+        render();
+    },
+    'add-task'() {
+        const t = ($('#tk-t')?.value || '').trim();
+        const c = ($('#tk-c')?.value || '').trim() || 'Без предмета';
+        const date = $('#tk-date')?.value || '';
+        const time = $('#tk-time')?.value || '23:59';
+        const d = Math.max(1, Math.min(5, Number($('#tk-d')?.value) || 3));
+        const err = $('#tk-err');
+        if (!t) { if (err) err.textContent = 'Введите название задания.'; return; }
+        if (!date) { if (err) err.textContent = 'Выберите дату сдачи.'; return; }
+        S.tasks.push({ id: Date.now(), t, c, d, dlIso: date, dlTime: time, n: 0, lastFeedback: '' });
+        S.taskForm = false;
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast('Задание добавлено');
+    },
+    'del-task'(v) {
+        S.tasks = S.tasks.filter(t => String(t.id) !== String(v));
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast('Задание удалено');
+    },
     'show-all-rewards'() {
         renderAllRewardsModal();
     },
@@ -2271,10 +2508,16 @@ const A = {
         const title = (document.getElementById('hm-title')?.value || document.getElementById('ann-title')?.value || '').trim();
         const body = (document.getElementById('hm-body')?.value || document.getElementById('ann-body')?.value || '').trim();
         const tag = document.getElementById('hm-tag')?.value || 'От старосты';
+        const untilVal = document.getElementById('hm-until')?.value || '';
         const errBox = document.getElementById('hm-err');
         if (!title || !body) {
             if (errBox) errBox.textContent = 'Заполните заголовок и текст сообщения.';
             return toast('Заполните заголовок и текст');
+        }
+        const expiresAt = untilVal ? new Date(untilVal).getTime() : Date.now() + 24 * 3600000;
+        if (!(expiresAt > Date.now())) {
+            if (errBox) errBox.textContent = 'Время действия должно быть в будущем.';
+            return toast('Укажите будущее время действия');
         }
 
         fetch('/api/headman/announce', {
@@ -2285,17 +2528,20 @@ const A = {
                 author_name: S.userName,
                 title,
                 body,
-                tag
+                tag,
+                expires_at: new Date(expiresAt).toISOString()
             })
         })
             .then(res => res.json())
-            .then(() => {
+            .then(data => {
+                const ann = data && data.announcement;
                 S.notifs.unshift({
-                    id: Date.now(),
+                    id: ann && ann.id ? `ann-${ann.id}` : Date.now(),
                     kind: 'staff',
                     title: `${tag}: ${title}`,
                     text: body,
                     time: 'Только что',
+                    expiresAt,
                     unread: true
                 });
                 saveLocalState();
@@ -2310,6 +2556,7 @@ const A = {
                     title: `${tag}: ${title}`,
                     text: body,
                     time: 'Локально',
+                    expiresAt,
                     unread: true
                 });
                 saveLocalState();
@@ -2536,7 +2783,7 @@ function render(isTabChange = false) {
         if (profBtn) profBtn.classList.toggle('active-profile', S.tab === 'me');
 
         const dot = $('#notif-dot');
-        if (dot) dot.hidden = !S.notifs.some(n => n.unread);
+        if (dot) dot.hidden = !S.notifs.some(n => n.unread && !isNotifExpired(n));
 
         const view = $('#view');
         view.innerHTML = V[S.tab]();
@@ -2714,7 +2961,9 @@ document.addEventListener('input', e => {
     fetchTeachersCatalog();
     auth();
     if (S.userName && S.group) {
-        loadSchedule(S.group, 'study', formatDateIso(S.monthIdx, S.selectedDayNum));
+        loadBaseSchedule(S.group);
+        loadSchedule(S.group, 'study', TODAY_ISO);
         fetchProfileAvatar(S.userName, S.group);
+        loadAnnouncements(S.group);
     }
 })();

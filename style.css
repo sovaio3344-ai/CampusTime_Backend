@@ -630,6 +630,24 @@ p {
     color: var(--mu);
 }
 
+.notif-meta-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.notif-del {
+    width: 22px;
+    height: 22px;
+    padding: 0 !important;
+    border-radius: 7px;
+    font-size: 11px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
 @keyframes fadeIn {
     from {
         opacity: 0;
@@ -1124,14 +1142,14 @@ main {
 .cal-marks {
     display: flex;
     gap: 3px;
-    height: 5px;
+    height: 12px;
     align-items: center;
 }
 
 .cal-mark {
     display: block;
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--acc);
 }
@@ -1140,16 +1158,65 @@ main {
     border-radius: 2px;
 }
 
-.cal-mark.sq.lab {
-    background: var(--pur);
+.cal-mark.sq.own {
+    background: var(--rd);
 }
 
-.cal-mark.sq.ev {
-    background: var(--rd);
+.cal-mark.bang {
+    width: 12px;
+    height: 12px;
+    border-radius: 4px;
+    background: var(--pur);
+    color: #fff;
+    font-size: 8.5px;
+    font-style: normal;
+    font-weight: 900;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.cal-mark.tri {
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-bottom: 6px solid #E8A33D;
+    border-radius: 0;
+    background: none;
 }
 
 .cal-cell.on .cal-mark {
     background: #fff;
+}
+
+.cal-cell.on .cal-mark.bang {
+    background: #fff;
+    color: var(--pur);
+}
+
+.cal-cell.on .cal-mark.tri {
+    background: none;
+    border-bottom-color: #fff;
+}
+
+.cal-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--ln);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--mu);
+}
+
+.cal-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
 }
 
 .cal-plan-box {
