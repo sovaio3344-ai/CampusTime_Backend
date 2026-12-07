@@ -1121,6 +1121,37 @@ main {
     border-color: var(--acc);
 }
 
+.cal-marks {
+    display: flex;
+    gap: 3px;
+    height: 5px;
+    align-items: center;
+}
+
+.cal-mark {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--acc);
+}
+
+.cal-mark.sq {
+    border-radius: 2px;
+}
+
+.cal-mark.sq.lab {
+    background: var(--pur);
+}
+
+.cal-mark.sq.ev {
+    background: var(--rd);
+}
+
+.cal-cell.on .cal-mark {
+    background: #fff;
+}
+
 .cal-plan-box {
     margin-top: 12px;
     padding: 10px;

@@ -3,7 +3,10 @@ import json
 import os
 import re
 import sqlite3
+import threading
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -25,8 +28,11 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "campustime.d
 
 _CACHE = {
     "groups": None,
-    "teachers": None,
     "students": {},
+    "seen_teachers": {},
+    "teacher_groups": {},
+    "teacher_scan": "idle",
+    "schedule": {},
 }
 
 
@@ -207,21 +213,51 @@ def _fetch_all_groups():
     return _CACHE["groups"]
 
 
-def _fetch_all_teachers():
-    if _CACHE["teachers"] is not None:
-        return _CACHE["teachers"]
+def _register_schedule_teachers(raw_schedule, group=None):
+    try:
+        for item in _extract_teachers_from_schedule(raw_schedule):
+            full = item["full"]
+            _CACHE["seen_teachers"][full] = item["short"]
+            if group:
+                _CACHE["teacher_groups"].setdefault(full, set()).add(group)
+    except Exception:
+        pass
 
-    teachers = {}
-    for method_name in ("get_teachers", "teachers", "get_all_teachers", "get_staff"):
-        fn = getattr(api, method_name, None)
-        if callable(fn):
+
+def _teacher_scan_worker():
+    def fetch_one(group):
+        try:
+            return group, api.get_schedule(group=group, is_session=False)
+        except Exception:
+            return group, None
+
+    groups = list(_fetch_all_groups())
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for group, raw in pool.map(fetch_one, groups):
+            if raw:
+                _CACHE["schedule"][(group, False)] = raw
+                _register_schedule_teachers(raw, group)
+    _CACHE["teacher_scan"] = "done"
+
+
+def _ensure_teacher_scan():
+    if _CACHE["teacher_scan"] == "idle" and api is not None:
+        _CACHE["teacher_scan"] = "running"
+        threading.Thread(target=_teacher_scan_worker, daemon=True).start()
+
+
+def _fetch_all_teachers():
+    if api is not None:
+        for method_name in ("get_teachers", "teachers", "get_all_teachers", "get_staff"):
+            fn = getattr(api, method_name, None)
+            if not callable(fn):
+                continue
             try:
                 res = fn()
                 if isinstance(res, list):
                     for item in res:
                         if isinstance(item, str) and item.strip():
                             full = item.strip()
-                            teachers[full] = shorten_fio(full)
                         elif isinstance(item, dict):
                             full = (
                                 item.get("name")
@@ -229,68 +265,57 @@ def _fetch_all_teachers():
                                 or item.get("title")
                                 or ""
                             ).strip()
-                            if full:
-                                teachers[full] = shorten_fio(full)
+                        else:
+                            full = ""
+                        if full:
+                            _CACHE["seen_teachers"][full] = shorten_fio(full)
                 elif isinstance(res, dict):
                     for k, v in res.items():
                         full = (
                             v.get("name") if isinstance(v, dict) else str(v or k)
                         ).strip()
                         if full:
-                            teachers[full] = shorten_fio(full)
+                            _CACHE["seen_teachers"][full] = shorten_fio(full)
             except Exception:
                 pass
 
-    if not teachers:
-        try:
-            req = urllib.request.Request(
-                "https://rasp.dmami.ru/teachers-list.json",
-                headers={
-                    "User-Agent": "Mozilla/5.0",
-                    "Referer": "https://rasp.dmami.ru/",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                raw_t = data.get("teachers") if isinstance(data, dict) else data
-                if isinstance(raw_t, list):
-                    for t in raw_t:
-                        full = (
-                            t.get("name") if isinstance(t, dict) else str(t)
-                        ).strip()
-                        if full:
-                            teachers[full] = shorten_fio(full)
-                elif isinstance(raw_t, dict):
-                    for _, v in raw_t.items():
-                        full = (
-                            v.get("name") if isinstance(v, dict) else str(v)
-                        ).strip()
-                        if full:
-                            teachers[full] = shorten_fio(full)
-        except Exception:
-            pass
-
-    if not teachers:
-        defaults = [
-            "Иванов Алексей Сергеевич",
-            "Смирнова Елена Викторовна",
-            "Соколов Дмитрий Игоревич",
-            "Кузнецова Ольга Николаевна",
-            "Морозов Андрей Павлович",
-            "Волкова Наталья Александровна",
-            "Лебедев Сергей Владимирович",
-            "Новикова Татьяна Дмитриевна",
-            "Козлов Михаил Юрьевич",
-            "Петрова Анна Олеговна",
-        ]
-        for full in defaults:
-            teachers[full] = shorten_fio(full)
-
-    result = [
-        {"full": k, "short": v} for k, v in sorted(teachers.items(), key=lambda x: x[1])
+    _ensure_teacher_scan()
+    return [
+        {"full": k, "short": v}
+        for k, v in sorted(_CACHE["seen_teachers"].items(), key=lambda x: x[1])
     ]
-    _CACHE["teachers"] = result
-    return result
+
+
+def _get_group_schedule(group, is_session=False):
+    key = (group, is_session)
+    cached = _CACHE["schedule"].get(key)
+    if cached is not None:
+        return cached
+    last_exc = None
+    for attempt in range(2):
+        try:
+            raw = api.get_schedule(group=group, is_session=is_session)
+            _CACHE["schedule"][key] = raw
+            _register_schedule_teachers(raw, group)
+            return raw
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(1)
+    raise last_exc
+
+
+def _teacher_groups_for(query):
+    q = (query or "").strip().lower()
+    if not q:
+        return []
+    q_short = shorten_fio(query).lower()
+    groups = set()
+    for full, gs in _CACHE["teacher_groups"].items():
+        short = _CACHE["seen_teachers"].get(full, "").lower()
+        if q in full.lower() or q in short or q_short in short:
+            groups |= gs
+    return sorted(groups)
 
 
 def _fetch_group_students(group: str):
@@ -354,11 +379,18 @@ def get_students():
 def get_teachers():
     q = request.args.get("q", "").strip().lower()
     teachers = _fetch_all_teachers()
+    total = len(teachers)
     if q:
         teachers = [
             t for t in teachers if q in t["full"].lower() or q in t["short"].lower()
         ]
-    return jsonify({"teachers": teachers[:50]})
+    return jsonify(
+        {
+            "teachers": teachers[:2000],
+            "total": total,
+            "loading": _CACHE["teacher_scan"] != "done",
+        }
+    )
 
 
 @app.route("/api/session", methods=["GET", "POST"])
@@ -799,11 +831,14 @@ def get_schedule():
                 return jsonify(payload)
 
             all_groups = _fetch_all_groups()
-            scan_groups = list(dict.fromkeys([lookup_target] + all_groups[:15]))
+            scan_groups = _teacher_groups_for(teacher_query)
+            if not scan_groups:
+                _ensure_teacher_scan()
+                scan_groups = list(dict.fromkeys([lookup_target] + all_groups[:15]))
             merged_days = {}
             for g in scan_groups:
                 try:
-                    raw_g = api.get_schedule(group=g, is_session=False)
+                    raw_g = _get_group_schedule(g, False)
                     part = _build_range_days(
                         raw_g, "teacher", start_date, teacher_filter=teacher_query
                     )
@@ -835,7 +870,7 @@ def get_schedule():
                 )
             )
 
-        raw_schedule = api.get_schedule(group=lookup_target, is_session=is_session)
+        raw_schedule = _get_group_schedule(lookup_target, is_session)
         payload = _build_range_days(raw_schedule, mode, start_date, teacher_filter="")
         return jsonify(payload)
     except Exception as e:

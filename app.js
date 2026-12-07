@@ -195,7 +195,7 @@ function buildStudentEmail(fullName) {
 
 const NAV = [
     ['home', 'Главная', 'Главная'],
-    ['ai', 'Помощник', 'План'],
+    ['ai', 'ИИ-помощник', 'План'],
     ['cal', 'Расписание', 'Занятия'],
     ['tasks', 'Задания', 'Задания'],
     ['nav', 'Навигация', 'Карта']
@@ -303,7 +303,7 @@ const TRAVEL_MATRIX = {
 
 let nid = 0;
 let groupCatalogTimer = null;
-const E = (d, s, e, t, r, k, w = 0, dateIso = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso });
+const E = (d, s, e, t, r, k, w = 0, dateIso = '', ty = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso, ty });
 
 function getDayGreeting(hour = new Date().getHours()) {
     if (hour >= 5 && hour < 12) return 'Доброе утро';
@@ -328,7 +328,6 @@ const S = {
     avatarUrl: '',
 
     calMode: 'study',
-    schedFallback: false,
     teacherInput: '',
     selectedTeacher: '',
     showTeacherSuggest: false,
@@ -771,7 +770,8 @@ function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
                 st: '',
                 rep: '',
                 w: 0,
-                dateIso: iso
+                dateIso: iso,
+                ty: item.type || ''
             };
         });
         const customOwn = mode === 'teacher' ? [] : S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
@@ -866,12 +866,23 @@ async function fetchGroupsCatalog(q = '') {
     } catch (_) { }
 }
 
+let ctTeacherPolls = 0;
+
 async function fetchTeachersCatalog(q = '') {
     try {
         const res = await fetch(`/api/teachers?q=${encodeURIComponent(q)}`);
         if (res.ok) {
             const data = await res.json();
-            if (Array.isArray(data.teachers)) S.knownTeachers = data.teachers;
+            if (Array.isArray(data.teachers) && data.teachers.length) {
+                const byName = new Map(S.knownTeachers.map(t => [t.full, t]));
+                data.teachers.forEach(t => { if (t && t.full) byName.set(t.full, t); });
+                S.knownTeachers = [...byName.values()].sort((a, b) => String(a.short).localeCompare(String(b.short), 'ru'));
+                if (S.tab === 'cal' && S.calMode === 'teacher' && document.activeElement?.id !== 'teacher-input') render();
+            }
+            if (data.loading && ctTeacherPolls < 6) {
+                ctTeacherPolls += 1;
+                setTimeout(() => fetchTeachersCatalog(q), 15000);
+            }
         }
     } catch (_) { }
 }
@@ -896,7 +907,9 @@ function parseMospolyGridToEvents(data) {
                         lesson.teacher ? `${lesson.subject} · ${lesson.teacher}` : lesson.subject,
                         aud,
                         'pair',
-                        0
+                        0,
+                        '',
+                        lesson.type || ''
                     ));
                 });
             });
@@ -919,11 +932,12 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
         if (!response.ok) throw new Error('Локальный /schedule недоступен');
         const data = await response.json();
 
-        if (Array.isArray(data.teachers) && data.teachers.length && !S.knownTeachers.length) {
-            S.knownTeachers = data.teachers;
+        if (Array.isArray(data.teachers) && data.teachers.length) {
+            const byName = new Map(S.knownTeachers.map(t => [t.full, t]));
+            data.teachers.forEach(t => { if (t && t.full) byName.set(t.full, t); });
+            S.knownTeachers = [...byName.values()].sort((a, b) => String(a.short).localeCompare(String(b.short), 'ru'));
         }
         if (data && data.days && typeof data.days === 'object') {
-            S.schedFallback = data.fallback === true;
             if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
             else if (mode === 'teacher') S.remoteTeacherDays = { ...data.days };
             else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
@@ -954,7 +968,6 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
                 if (rebuilt.length) {
                     S.ev = [...rebuilt, ...customOwn];
                     S.group = grp;
-                    S.schedFallback = false;
                     render();
                     return;
                 }
@@ -1317,7 +1330,7 @@ const V = {
 <div class="card" style="margin-top:16px">
  <div class="row">
    <div>
-     <h2>Интеллектуальный помощник</h2>
+     <h2>ИИ-помощник</h2>
      <p class="mu" style="font-size:13px; margin:4px 0 0;">Выберите нужный сценарий — система мгновенно соберёт сводку по вашим данным.</p>
    </div>
  </div>
@@ -1364,8 +1377,16 @@ ${renderStudentGrowthStats()}`;
         for (let day = 1; day <= m.totalDays; day++) {
             const dayEvs = eventsForDate(S.monthIdx, day, S.calMode).filter(x => x.st !== 'x');
             const hasEv = dayEvs.length > 0;
+            const hasPair = dayEvs.some(x => x.k === 'pair');
+            const hasLab = dayEvs.some(x => x.k === 'pair' && /лаб/i.test(`${x.ty || ''} ${x.t || ''}`));
+            const hasOwn = dayEvs.some(x => x.k === 'own');
             const isSel = day === safeDay;
-            cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}</button>`);
+            const marks = [
+                hasPair ? '<i class="cal-mark dot" title="Есть пары"></i>' : '',
+                hasLab ? '<i class="cal-mark sq lab" title="Лабораторная работа"></i>' : '',
+                hasOwn ? '<i class="cal-mark sq ev" title="Важное событие"></i>' : ''
+            ].join('');
+            cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}${marks ? `<span class="cal-marks">${marks}</span>` : ''}</button>`);
         }
 
         const prepMins = 40;
@@ -1384,11 +1405,6 @@ ${renderStudentGrowthStats()}`;
    <button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
  </div>
 </div>
-
-${S.schedFallback && S.calMode !== 'teacher' ? `<div class="card" style="margin-bottom:18px; border-color: color-mix(in srgb, var(--rd) 45%, var(--ln));">
-  <b style="font-size:14px;">Демо-расписание.</b>
-  <span class="mu" style="font-size:13px;">Официальное расписание для группы ${esc(S.group)} сейчас недоступно — показаны примерные занятия.</span>
-</div>` : ''}
 
 ${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
   <div class="row" style="margin-bottom:8px;">
@@ -1945,7 +1961,7 @@ function enterAppWithUser(fullName, groupCode) {
 function askQuestion(rawQ) {
     const q = String(rawQ || '').trim();
     if (!q) {
-        toast('Введите вопрос для помощника');
+        toast('Введите вопрос для ИИ-помощника');
         return;
     }
     const low = q.toLowerCase();
