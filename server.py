@@ -298,55 +298,31 @@ def _fetch_group_students(group: str):
         return _CACHE["students"][group]
 
     students = []
-    for method_name in ("get_students", "get_group_students", "students"):
-        fn = getattr(api, method_name, None)
-        if callable(fn):
-            try:
-                res = (
-                    fn(group=group) if "group" in fn.__code__.co_varnames else fn(group)
-                )
-                if isinstance(res, list):
-                    for item in res:
-                        if isinstance(item, str) and item.strip():
-                            students.append(item.strip())
-                        elif isinstance(item, dict):
-                            name = (
-                                item.get("name")
-                                or item.get("fio")
-                                or item.get("full_name")
-                                or ""
-                            ).strip()
-                            if name:
-                                students.append(name)
-            except Exception:
-                pass
+    if api is not None:
+        try:
+            # get_students принимает СПИСОК групп и возвращает dict {group: [...]}
+            data = api.get_students([group])
+            batch = data.get(group) if isinstance(data, dict) else None
+            if isinstance(batch, list):
+                for item in batch:
+                    if isinstance(item, dict):
+                        name = (
+                            item.get("student")
+                            or item.get("fio")
+                            or item.get("name")
+                            or ""
+                        ).strip()
+                    else:
+                        name = str(item).strip()
+                    if name:
+                        students.append(name)
+        except Exception as e:
+            print(f"!!! ОШИБКА API студентов [{group}]: {e}")
 
-    if not students:
-        students = [
-            "Абрамов Даниил Сергеевич",
-            "Белова Виктория Андреевна",
-            "Васильев Артём Дмитриевич",
-            "Волкова Алина Максимовна",
-            "Громов Кирилл Алексеевич",
-            "Егорова Софья Павловна",
-            "Зайцев Никита Олегович",
-            "Иванова Валерия Игоревна",
-            "Ковалёв Егор Владимирович",
-            "Лебедева Дарья Романовна",
-            "Морозов Тимур Русланович",
-            "Николаева Полина Евгеньевна",
-            "Орлов Максим Денисович",
-            "Павлова Екатерина Ильинична",
-            "Романов Илья Александрович",
-            "Смирнов Александр Николаевич",
-            "Соколова Мария Сергеевна",
-            "Тихонов Владислав Артурович",
-            "Фёдорова Ксения Михайловна",
-            "Чернов Матвей Викторович",
-        ]
-
-    _CACHE["students"][group] = sorted(students)
-    return _CACHE["students"][group]
+    students = sorted(set(students))
+    if students:
+        _CACHE["students"][group] = students
+    return students
 
 
 @app.route("/api/groups")
@@ -504,15 +480,21 @@ def headman_announce():
         return jsonify({"ok": True, "announcement": dict(row)}), 201
 
 
+def _teacher_name(value) -> str:
+    if isinstance(value, dict):
+        return (value.get("name") or "").strip()
+    return str(value or "").strip()
+
+
 def _extract_teachers_from_schedule(raw_schedule):
     teachers = {}
-    for day_list in raw_schedule.get("schedule", []):
-        for lesson_item in day_list:
-            subj = lesson_item.get("subject") or {}
-            for t in subj.get("teachers") or []:
-                full = (t.get("name") or "").strip()
-                if full:
-                    teachers[full] = shorten_fio(full)
+    for day_list in raw_schedule.get("grid", []):
+        for slot in day_list:
+            for subj in slot:
+                for t in subj.get("teachers") or []:
+                    full = _teacher_name(t)
+                    if full:
+                        teachers[full] = shorten_fio(full)
     return [
         {"full": k, "short": v} for k, v in sorted(teachers.items(), key=lambda x: x[1])
     ]
@@ -530,9 +512,8 @@ def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
         if not subject:
             continue
         raw_t_names = [
-            (t.get("name") or "").strip()
-            for t in (subject.get("teachers") or [])
-            if (t.get("name") or "").strip()
+            name for name in (_teacher_name(t) for t in (subject.get("teachers") or []))
+            if name
         ]
         short_t_names = [shorten_fio(n) for n in raw_t_names]
 

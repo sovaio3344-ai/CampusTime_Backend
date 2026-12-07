@@ -62,13 +62,13 @@ async function fetchStudentsForGroup(group) {
     try {
         const res = await fetch(`/api/students?group=${encodeURIComponent(g)}`);
         if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data.students) && data.students.length) {
-                return data.students;
-            }
+            const data = await res.json().catch(() => ({}));
+            if (data.exists === false) return { exists: false, students: [] };
+            const apiList = Array.isArray(data.students) ? data.students.filter(Boolean) : [];
+            return { exists: true, students: Array.from(new Set([...apiList, ...localList])) };
         }
     } catch (_) { }
-    return localList;
+    return { exists: null, students: localList };
 }
 
 function buildMonthMeta(year, month0) {
@@ -328,6 +328,7 @@ const S = {
     avatarUrl: '',
 
     calMode: 'study',
+    schedFallback: false,
     teacherInput: '',
     selectedTeacher: '',
     showTeacherSuggest: false,
@@ -922,6 +923,7 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
             S.knownTeachers = data.teachers;
         }
         if (data && data.days && typeof data.days === 'object') {
+            S.schedFallback = data.fallback === true;
             if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
             else if (mode === 'teacher') S.remoteTeacherDays = { ...data.days };
             else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
@@ -952,6 +954,7 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
                 if (rebuilt.length) {
                     S.ev = [...rebuilt, ...customOwn];
                     S.group = grp;
+                    S.schedFallback = false;
                     render();
                     return;
                 }
@@ -1381,6 +1384,11 @@ ${renderStudentGrowthStats()}`;
    <button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
  </div>
 </div>
+
+${S.schedFallback && S.calMode !== 'teacher' ? `<div class="card" style="margin-bottom:18px; border-color: color-mix(in srgb, var(--rd) 45%, var(--ln));">
+  <b style="font-size:14px;">Демо-расписание.</b>
+  <span class="mu" style="font-size:13px;">Официальное расписание для группы ${esc(S.group)} сейчас недоступно — показаны примерные занятия.</span>
+</div>` : ''}
 
 ${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
   <div class="row" style="margin-bottom:8px;">
@@ -2625,7 +2633,7 @@ renderAuthCard = function () {
                         </button>
                     `).join('')}
                 </div>
-            ` : '<div class="auth-empty-list">В этой группе пока никого нет — введите имя выше и нажмите «Войти».</div>'}
+            ` : '<div class="auth-empty-list">Автоматический список группы сейчас недоступен — просто введите своё имя выше.</div>'}
             <div class="err" id="reg-error">${esc(S.regError)}</div>
             <button class="btn" data-a="reg-finish">Войти в портал</button>
         `;
@@ -2644,10 +2652,15 @@ A['reg-check-group'] = async function () {
     }
     S.regGroup = group;
     S.groupSearch = group;
-    const fromApi = await fetchStudentsForGroup(group);
-    const fromLocal = ctGetRoster(group);
-    S.groupStudents = Array.from(new Set([...fromApi, ...fromLocal]));
-    S.selectedStudent = S.groupStudents[0] || '';
+    const result = await fetchStudentsForGroup(group);
+    if (result.exists === false) {
+        S.regGroup = '';
+        S.regError = `Группы «${group}» нет в базе Московского Политеха — проверьте номер.`;
+        renderAuthCard();
+        return;
+    }
+    S.groupStudents = result.students;
+    S.selectedStudent = '';
     S.manualName = '';
     S.regStep = 2;
     S.regError = '';

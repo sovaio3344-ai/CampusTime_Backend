@@ -89,9 +89,9 @@ body {
     pointer-events: none;
     z-index: 0;
     background-image:
-        radial-gradient(ellipse 780px 540px at 12% 14%, color-mix(in srgb, var(--acc) 10%, transparent), transparent 72%),
-        radial-gradient(ellipse 820px 560px at 88% 20%, color-mix(in srgb, var(--acc2) 10%, transparent), transparent 74%),
-        radial-gradient(ellipse 640px 440px at 50% 95%, rgba(44, 91, 186, 0.08), transparent 74%);
+        radial-gradient(ellipse 780px 540px at 12% 14%, color-mix(in srgb, var(--acc) 14%, transparent), transparent 72%),
+        radial-gradient(ellipse 820px 560px at 88% 20%, color-mix(in srgb, var(--acc2) 14%, transparent), transparent 74%),
+        radial-gradient(ellipse 640px 440px at 50% 95%, rgba(44, 91, 186, 0.11), transparent 74%);
 }
 
 .bg-brand-left,
@@ -2519,7 +2519,6 @@ nav .on::before {
 }
 
 .ambient-bg {
-    background-image: none;
     overflow: hidden;
 }
 
@@ -2540,7 +2539,7 @@ nav .on::before {
     aspect-ratio: 1.15;
     left: -9vw;
     top: -12vh;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc) 14%, transparent), transparent 72%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc) 18%, transparent), transparent 72%);
     animation: spotDriftOne 22s ease-in-out infinite alternate;
 }
 
@@ -2551,7 +2550,7 @@ nav .on::before {
     aspect-ratio: 1.25;
     right: -10vw;
     top: 8vh;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc2) 15%, transparent), transparent 70%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc2) 19%, transparent), transparent 70%);
     animation: spotDriftTwo 26s ease-in-out infinite alternate;
 }
 
@@ -2562,7 +2561,7 @@ nav .on::before {
     aspect-ratio: 1.2;
     left: 34vw;
     bottom: -18vh;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--blue) 12%, transparent), transparent 72%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--blue) 15%, transparent), transparent 72%);
     animation: spotDriftThree 24s ease-in-out infinite alternate;
 }
 
@@ -3074,33 +3073,18 @@ input.is-invalid {
     display: none !important;
 }
 
-/* Убираем фоновые декорации и круги/надписи */
-.ambient-spot,
-.bg-brand-left,
-.bg-brand-right,
-.flag-left,
-.flag-right {
+/* Экран входа: только карточка по центру, без боковой панели */
+.auth-brand-panel {
     display: none !important;
 }
 
-/* Оставляем только окно регистрации по центру */
-.auth-shell {
-    display: flex !important;
-    align-items: center;
+.auth-stage {
+    grid-template-columns: minmax(0, 500px);
     justify-content: center;
-    min-height: calc(100vh - 120px);
-    grid-template-columns: unset !important;
-}
-
-.auth-left,
-.auth-hero,
-.auth-brand-side,
-.auth-features {
-    display: none !important;
 }
 
 .auth-card {
     width: 100%;
-    max-width: 440px;
+    max-width: 500px;
     margin: 0 auto;
 }
