@@ -1,0 +1,2727 @@
+const $ = s => document.querySelector(s);
+const mins = t => {
+    const a = String(t || '00:00').split(':');
+    return (+a[0] || 0) * 60 + (+a[1] || 0);
+};
+const fmt = n => {
+    n = ((Math.round(n) % 1440) + 1440) % 1440;
+    return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+};
+const floor5 = n => Math.floor(n / 5) * 5;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[m]));
+
+const T = 2, NOW = '09:20', NM = T * 1440 + mins(NOW);
+const STORAGE_KEY = 'campustime_state_v1';
+const THEMES = ['light', 'dark', 'obsidian', 'forest'];
+const ACCENT_SWATCHES = [
+    '#EC2550', '#9164C9', '#2C5BBA', '#16A34A',
+    '#EA580C', '#0891B2', '#DB2777', '#4F46E5'
+];
+
+const RU_MONTHS = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+];
+const RU_MONTHS_GEN = [
+    'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
+];
+
+function readGroupRoster(group) {
+    const g = String(group || '').trim().replace(/\s+/g, '').toUpperCase();
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw ? JSON.parse(raw) : {};
+        return Array.isArray(map[g]) ? map[g] : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function addStudentToRoster(group, fullName) {
+    const g = String(group || '').trim().replace(/\s+/g, '').toUpperCase();
+    const name = String(fullName || '').trim();
+    if (!g || !name) return;
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw && typeof JSON.parse(raw) === 'object' ? JSON.parse(raw) : {};
+        const list = Array.isArray(map[g]) ? map[g] : [];
+        if (!list.some(x => String(x).toLowerCase() === name.toLowerCase())) {
+            list.push(name);
+            map[g] = list;
+            localStorage.setItem('campustime_roster_v1', JSON.stringify(map));
+        }
+    } catch (_) { }
+}
+
+async function fetchStudentsForGroup(group) {
+    const g = String(group || '').trim().replace(/\s+/g, '').toUpperCase();
+    const localList = readGroupRoster(g);
+    try {
+        const res = await fetch(`/api/students?group=${encodeURIComponent(g)}`);
+        if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data.exists === false) return { exists: false, students: [] };
+            const apiList = Array.isArray(data.students) ? data.students.filter(Boolean) : [];
+            return { exists: true, students: Array.from(new Set([...apiList, ...localList])) };
+        }
+    } catch (_) { }
+    return { exists: null, students: localList };
+}
+
+function buildMonthMeta(year, month0) {
+    const first = new Date(year, month0, 1);
+    const totalDays = new Date(year, month0 + 1, 0).getDate();
+    const startBlank = (first.getDay() + 6) % 7;
+    const prev = new Date(year, month0 - 1, 1);
+    const next = new Date(year, month0 + 1, 1);
+    return {
+        year,
+        month0,
+        name: `${RU_MONTHS[month0]} ${year}`,
+        genName: RU_MONTHS_GEN[month0],
+        prevLabel: RU_MONTHS[prev.getMonth()],
+        nextLabel: RU_MONTHS[next.getMonth()],
+        startBlank,
+        totalDays
+    };
+}
+
+const MONTHS = [
+    buildMonthMeta(2026, 11),
+    buildMonthMeta(2027, 0),
+    buildMonthMeta(2027, 1),
+    buildMonthMeta(2027, 2),
+    buildMonthMeta(2027, 3),
+    buildMonthMeta(2027, 4),
+    buildMonthMeta(2027, 5)
+];
+
+const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const DAYS = DAYS_SHORT.map((d, i) => [d, i + 30, 'ноя']);
+
+const P = {
+    home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+    ai: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
+    cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+    tasks: 'M5 4h14v16H5zM9 9l2 2 4-4M9 16h6',
+    nav: 'M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+    me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'
+};
+const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+
+function getCurrentTheme() {
+    const t = document.documentElement.dataset.theme;
+    if (THEMES.includes(t)) return t;
+    return 'dark';
+}
+
+function applyTheme(themeName) {
+    const next = THEMES.includes(themeName) ? themeName : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('campustime_theme', next); } catch (_) { }
+    syncLogos();
+    syncThemeButtons();
+}
+
+function applyAccent(hex) {
+    if (!hex) return;
+    document.documentElement.style.setProperty('--acc', hex);
+    document.documentElement.style.setProperty('--acc2', `color-mix(in srgb, ${hex} 62%, #6366F1)`);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', hex);
+    try { localStorage.setItem('campustime_accent', hex); } catch (_) { }
+}
+
+function syncThemeButtons() {
+    const isLight = getCurrentTheme() === 'light';
+    const svg = !isLight
+        ? `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+    document.querySelectorAll('.sunmoon-btn').forEach(btn => { btn.innerHTML = svg; });
+}
+
+function getLogoSvg() {
+    const isDark = getCurrentTheme() !== 'light';
+    const src = isDark ? './logo-white.svg' : './logo-black.svg';
+    return `<img class="mp-logo-img" src="${src}" alt="Московский Политех">`;
+}
+
+function syncLogos() {
+    const logo = getLogoSvg();
+    if ($('#logo-aside')) $('#logo-aside').innerHTML = logo;
+    if ($('#logo-mtop')) $('#logo-mtop').innerHTML = logo;
+    if ($('#logo-auth')) $('#logo-auth').innerHTML = logo;
+}
+
+function shortenFioClient(fullName) {
+    if (!fullName) return '';
+    const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return String(fullName).trim();
+    if (parts[1].includes('.')) return parts.join(' ');
+    const surname = parts[0];
+    const initials = parts.slice(1, 3).map(p => p[0].toUpperCase() + '.').join('');
+    return `${surname} ${initials}`;
+}
+
+function getInitials(fullName) {
+    const parts = String(fullName || 'Студент Политех').trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[1][0] + parts[0][0]).toUpperCase();
+    return parts[0].slice(0, 2).toUpperCase();
+}
+
+function getFirstName(fullName) {
+    const parts = String(fullName || 'Студент').trim().split(/\s+/).filter(Boolean);
+    return parts.length >= 2 ? parts[1] : parts[0];
+}
+
+function buildStudentEmail(fullName) {
+    const map = {
+        а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y',
+        к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+        х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya'
+    };
+    const parts = String(fullName || 'student').toLowerCase().trim().split(/\s+/);
+    const base = (parts[1] || parts[0] || 'student')
+        .split('')
+        .map(ch => map[ch] !== undefined ? map[ch] : ch)
+        .join('')
+        .replace(/[^a-z0-9]/g, '');
+    return `${base || 'student'}@edu.mospolytech.ru`;
+}
+
+const NAV = [
+    ['home', 'Главная', 'Главная'],
+    ['ai', 'Помощник', 'План'],
+    ['cal', 'Расписание', 'Занятия'],
+    ['tasks', 'Задания', 'Задания'],
+    ['nav', 'Навигация', 'Карта']
+];
+const pl = (n, a) => a[n % 10 == 1 && n % 100 != 11 ? 0 : (n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2];
+
+const SAFETY_BUFFER = 5;
+const STREAK_DAYS = 4;
+
+function rewardSvg(kind) {
+    if (kind === 'bolt') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <path d="M16 3L6 16h7l-1 9 10-13h-7l1-9z" fill="#F59E0B" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>`;
+    }
+    if (kind === 'fire') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <path d="M14.5 3.5c.6 4.4-2.5 6.8-4.5 9.2-1.8 2.1-2.5 4.3-2.5 6.3 0 3.9 3.1 6.5 6.8 6.5 4.1 0 7.2-2.9 7.2-7.1 0-3.7-2.4-6.7-5.2-8.7.3 1.8-.4 3.2-1.5 3.9.4-2.3.1-3.8-2.8-5.1z" fill="#EC2550" stroke="#B91C3C" stroke-width="2.3" stroke-linejoin="round"/>
+          <path d="M14.3 23.5c-2 0-3.4-1.3-3.4-3.1 0-1.9 1.7-3.4 3.4-4.7 1.7 1.3 3.4 2.8 3.4 4.7 0 1.8-1.4 3.1-3.4 3.1z" fill="#FF9E2C"/>
+        </svg>`;
+    }
+    if (kind === 'check') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="20" height="20" rx="6" fill="#22C55E" stroke="#15803D" stroke-width="2.3"/>
+          <path d="M9.5 14.2l3 3 6-6.4" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
+    }
+    if (kind === 'plan') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <rect x="6" y="4" width="16" height="20" rx="4" fill="#6366F1" stroke="#4338CA" stroke-width="2.3"/>
+          <path d="M10 10h8M10 14h8M10 18h5" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>`;
+    }
+    if (kind === 'books') {
+        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+          <rect x="4" y="6" width="9" height="16" rx="2.5" fill="#0EA5E9" stroke="#0369A1" stroke-width="2.2"/>
+          <rect x="15" y="6" width="9" height="16" rx="2.5" fill="#A855F7" stroke="#7E22CE" stroke-width="2.2"/>
+        </svg>`;
+    }
+    return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+      <circle cx="14" cy="14" r="10" fill="#EC4899" stroke="#BE185D" stroke-width="2.3"/>
+      <path d="M10 14l2.8 2.8L18 11.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+}
+
+const REWARDS = [
+    { id: 'r1', kind: 'bolt', title: 'Без просрочек: 5', tip: 'Количественное · 3 из 5 работ сдано вовремя без переноса срока.' },
+    { id: 'r2', kind: 'fire', title: 'Серия 10 дней', tip: `Количественное · ${STREAK_DAYS} из 10 дней подряд с активностью в расписании и задачах.` },
+    { id: 'r3', kind: 'check', title: 'Первый вход', tip: 'Разовое · выполнен вход в учебный портал и открыт личный план.' },
+    { id: 'r4', kind: 'plan', title: 'План задач', tip: 'Разовое · добавлены и расставлены по приоритету текущие лабораторные работы.' },
+    { id: 'r5', kind: 'books', title: 'Занятий учтено: 30', tip: 'Количественное · 18 из 30 занятий учтено в календаре.' },
+    { id: 'r6', kind: 'route', title: 'Маршрутов: 10', tip: 'Количественное · 6 из 10 расчётов дороги до корпусов выполнено.' }
+];
+
+const ADDRESS_POOL = [
+    { label: 'м. Бескудниково, Дмитровское ш., 82', tag: 'Метро · ~42 мин', mins: 42, lat: 55.8819, lon: 37.5679 },
+    { label: 'м. Электрозаводская, ул. Большая Семёновская, 21', tag: 'Метро · ~12 мин', mins: 12, lat: 55.7824, lon: 37.7052 },
+    { label: 'м. ВДНХ, проспект Мира, 150', tag: 'Метро · ~25 мин', mins: 25, lat: 55.8226, lon: 37.6416 },
+    { label: 'м. Сокол, Ленинградский проспект, 75', tag: 'Метро · ~38 мин', mins: 38, lat: 55.8053, lon: 37.5150 },
+    { label: 'м. Автозаводская, ул. Ленинская Слобода, 19', tag: 'Метро · ~32 мин', mins: 32, lat: 55.7082, lon: 37.6541 },
+    { label: 'м. Тверская, ул. Тверская, 12', tag: 'Метро · ~35 мин', mins: 35, lat: 55.7647, lon: 37.6063 },
+    { label: 'м. Университет, Ломоносовский проспект, 23', tag: 'Метро · ~48 мин', mins: 48, lat: 55.6918, lon: 37.5342 },
+    { label: 'м. Бауманская, ул. Бауманская, 42', tag: 'Метро · ~14 мин', mins: 14, lat: 55.7723, lon: 37.6790 },
+    { label: 'м. Курская, ул. Земляной Вал, 33', tag: 'Метро · ~22 мин', mins: 22, lat: 55.7573, lon: 37.6590 },
+    { label: 'м. Комсомольская, Комсомольская пл., 2', tag: 'Метро · ~20 мин', mins: 20, lat: 55.7751, lon: 37.6553 }
+];
+
+const DORMS = [
+    { id: 'd1', name: 'Общежитие №1', gen: 'общежития №1', addr: 'ул. Малая Семёновская, 12', metro: 'м. Электрозаводская', line: 'АПЛ / БКЛ', bus: 'Т22, 86', lat: 55.784369, lon: 37.711060 },
+    { id: 'd2', name: 'Общежитие №2', gen: 'общежития №2', addr: 'ул. 7-я Парковая, 9/26', metro: 'м. Первомайская / Измайловская', line: 'АПЛ', bus: 'Т51, 97', lat: 55.796416, lon: 37.793585 },
+    { id: 'd3', name: 'Общежитие №3', gen: 'общежития №3', addr: 'ул. 1-я Дубровская, 16А, стр. 2', metro: 'м. Дубровка / Пролетарская', line: 'ЛДЛ / ТКЛ', bus: '9, 156', lat: 55.722989, lon: 37.672136 },
+    { id: 'd4', name: 'Общежитие №4', gen: 'общежития №4', addr: 'ул. 800-летия Москвы, 28, к. 1', metro: 'м. Яхромская / Лианозово', line: 'ЛДЛ / D1', bus: '179, 677', lat: 55.879561, lon: 37.562856 },
+    { id: 'd5', name: 'Общежитие №5', gen: 'общежития №5', addr: 'ул. Михалковская, 7, к. 3', metro: 'МЦК Коптево / м. Водный стадион', line: 'МЦК', bus: '72, 123', lat: 55.83717, lon: 37.53448 },
+    { id: 'd6', name: 'Общежитие №6', gen: 'общежития №6', addr: 'ул. Бориса Галушкина, 9', metro: 'м. ВДНХ', line: 'КРЛ', bus: '286, 311', lat: 55.824637, lon: 37.655158 },
+    { id: 'd7', name: 'Общежитие №7', gen: 'общежития №7', addr: 'ул. Павла Корчагина, 20А, к. 3', metro: 'м. ВДНХ / Алексеевская', line: 'КРЛ', bus: '714, 378', lat: 55.8154, lon: 37.6562 },
+    { id: 'd8', name: 'Общежитие №8', gen: 'общежития №8', addr: 'Рижский проезд, 15, к. 2', metro: 'м. Рижская / ВДНХ', line: 'КРЛ / БКЛ', bus: '714', lat: 55.8120, lon: 37.6524 },
+    { id: 'd9', name: 'Общежитие №9', gen: 'общежития №9', addr: 'Рижский проезд, 15, к. 1', metro: 'м. Рижская / ВДНХ', line: 'КРЛ / БКЛ', bus: '714', lat: 55.8124, lon: 37.6531 },
+    { id: 'd10', name: 'Общежитие №10', gen: 'общежития №10', addr: '1-й Балтийский пер., 6/21, к. 3', metro: 'м. Сокол / Войковская', line: 'ЗМЛ', bus: '105, 780', lat: 55.8098, lon: 37.52022 },
+    { id: 'd11', name: 'Общежитие №11', gen: 'общежития №11', addr: 'ул. Павла Корчагина, 22А, к. 2', metro: 'м. ВДНХ / Алексеевская', line: 'КРЛ', bus: '714', lat: 55.81942, lon: 37.66433 },
+    { id: 'home', name: 'Из дома', gen: 'дома', addr: 'Домашний адрес из профиля', metro: 'Общественный транспорт', line: 'Метро', bus: 'Авт.', lat: 55.755819, lon: 37.617644 }
+];
+
+const CAMPUSES = [
+    { id: 'bs', name: 'Большая Семёновская', dat: 'корпуса на Большой Семёновской', addr: 'ул. Большая Семёновская, 38', metro: 'м. Электрозаводская', line: 'АПЛ / БКЛ', bus: 'Т22, 86', lat: 55.781326, lon: 37.711334 },
+    { id: 'pk', name: 'Павла Корчагина', dat: 'корпуса на Павла Корчагина', addr: 'ул. Павла Корчагина, 22', metro: 'м. ВДНХ / Алексеевская', line: 'КРЛ', bus: '714', lat: 55.816812, lon: 37.658124 },
+    { id: 'av', name: 'Автозаводская', dat: 'корпуса на Автозаводской', addr: 'ул. Автозаводская, 16', metro: 'м. Автозаводская', line: 'ЗМЛ / МЦК', bus: '9, 766', lat: 55.706118, lon: 37.656214 },
+    { id: 'pr', name: 'Прянишникова', dat: 'корпуса на Прянишникова', addr: 'ул. Прянишникова, 2А', metro: 'МЦК Коптево / м. Войковская', line: 'МЦК / D2', bus: '72, 179', lat: 55.833912, lon: 37.543918 },
+    { id: 'mk', name: 'Михалковская', dat: 'корпуса на Михалковской', addr: 'ул. Михалковская, 7', metro: 'МЦК Коптево / м. Водный стадион', line: 'МЦК / ЗМЛ', bus: '72, 123', lat: 55.839524, lon: 37.529115 }
+];
+
+const TRAVEL_MATRIX = {
+    d1: { bs: 5, pk: 24, av: 26, pr: 38, mk: 40 },
+    d2: { bs: 22, pk: 32, av: 42, pr: 44, mk: 43 },
+    d3: { bs: 28, pk: 40, av: 12, pr: 44, mk: 46 },
+    d4: { bs: 46, pk: 42, av: 55, pr: 24, mk: 26 },
+    d5: { bs: 40, pk: 40, av: 52, pr: 6, mk: 4 },
+    d6: { bs: 21, pk: 9, av: 36, pr: 35, mk: 34 },
+    d7: { bs: 18, pk: 4, av: 32, pr: 36, mk: 38 },
+    d8: { bs: 18, pk: 4, av: 32, pr: 35, mk: 37 },
+    d9: { bs: 17, pk: 5, av: 31, pr: 35, mk: 37 },
+    d10: { bs: 36, pk: 37, av: 42, pr: 11, mk: 13 },
+    d11: { bs: 16, pk: 5, av: 31, pr: 35, mk: 37 },
+    home: { bs: 42, pk: 48, av: 44, pr: 52, mk: 52 }
+};
+
+let nid = 0;
+let groupCatalogTimer = null;
+const E = (d, s, e, t, r, k, w = 0, dateIso = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso });
+
+function getDayGreeting(hour = new Date().getHours()) {
+    if (hour >= 5 && hour < 12) return 'Доброе утро';
+    if (hour >= 12 && hour < 18) return 'Добрый день';
+    if (hour >= 18 && hour < 23) return 'Добрый вечер';
+    return 'Доброй ночи';
+}
+
+const S = {
+    tab: 'home',
+    authMode: 'login',
+    regStep: 1,
+    allGroups: [],
+    groupSearch: '',
+    regGroup: '',
+    regError: '',
+    groupStudents: [],
+    selectedStudent: '',
+    manualName: '',
+    userName: '',
+    group: '',
+    avatarUrl: '',
+
+    calMode: 'study',
+    schedFallback: false,
+    teacherInput: '',
+    selectedTeacher: '',
+    showTeacherSuggest: false,
+    knownTeachers: [],
+
+    aiScenario: 'wake',
+    taskSort: 'prio',
+    monthIdx: 0,
+    selectedDayNum: 2,
+    role: 's',
+    off: false,
+    dormId: 'd3',
+    campusId: 'bs',
+    selectedRouteIdx: 0,
+    autoRouteMins: null,
+    geoMins: null,
+    geoCoords: null,
+    form: false,
+    force: 0,
+    customHome: '',
+    addrQuery: '',
+    showSuggest: false,
+    showWelcomeBadge: true,
+    notifOpen: false,
+    headmanOpen: false,
+    allRewardsOpen: false,
+    activeGraphDay: 2,
+    subjectMultipliers: {
+        'Программирование': 1.0,
+        'Офисные приложения': 1.0
+    },
+    notifs: [
+        { id: 3, kind: 'staff', title: 'Староста группы 261-333', text: 'Объявления старосты и куратора о переносах занятий, зачётах и организационных встречах.', time: 'От старосты', unread: true },
+        { id: 1, kind: 'lab', title: 'Сдача лабораторной работы №3 по Программированию', text: 'Временное напоминание: срок сдачи в пятницу до 23:59.', time: 'Временное · до 04.12', unread: true },
+        { id: 2, kind: 'lab', title: 'Лабораторная работа №2 по Офисным приложениям', text: 'Временное напоминание: проверьте оформление перед отправкой.', time: 'Временное · до 06.12', unread: false }
+    ],
+    remoteStudyDays: {},
+    remoteSessionDays: {},
+    remoteTeacherDays: {},
+    ev: [
+        E(0, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0),
+        E(1, '09:00', '10:30', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(1, '10:40', '12:10', 'Введение в проектную деятельность · Соколов Д.И.', 'ауд. 508', 'pair', 0),
+        E(2, '12:20', '13:50', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(3, '09:00', '10:30', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(3, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0),
+        E(3, '14:00', '15:30', 'Физика · Кузнецова О.Н.', 'ауд. 210', 'pair', 0),
+        E(4, '10:40', '12:10', 'Офисные приложения · Соколов Д.И.', 'ауд. 301', 'pair', 0),
+        E(4, '12:20', '13:50', 'Физика · Кузнецова О.Н.', 'ауд. 210', 'pair', 0),
+        E(1, '10:40', '12:10', 'Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 1),
+        E(3, '10:40', '12:10', 'Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 1),
+        E(4, '12:20', '13:50', 'Физика · Кузнецова О.Н.', 'ауд. 210', 'pair', 1)
+    ],
+    sessionEv: [
+        E(1, '10:00', '12:00', 'Экзамен · Математический анализ · Иванов А.С.', 'ауд. 305', 'pair', 0),
+        E(4, '11:00', '12:30', 'Зачёт · Программирование · Смирнова Е.В.', 'ауд. 412', 'pair', 0)
+    ],
+    tasks: [
+        { id: 1, t: 'Лабораторная работа №3', dat: 'лабораторной работы №3', c: 'Программирование', dl: [4, '23:59'], d: 4, n: 37, lastFeedback: '' },
+        { id: 2, t: 'Лабораторная работа №2', dat: 'лабораторной работы №2', c: 'Офисные приложения', dl: [6, '23:59'], d: 3, n: 52, lastFeedback: '' }
+    ]
+};
+
+function saveLocalState() {
+    try {
+        const snapshot = {
+            userName: S.userName,
+            group: S.group,
+            avatarUrl: S.avatarUrl,
+            dormId: S.dormId,
+            campusId: S.campusId,
+            customHome: S.customHome,
+            role: S.role,
+            taskSort: S.taskSort,
+            aiScenario: S.aiScenario,
+            subjectMultipliers: S.subjectMultipliers,
+            notifs: S.notifs,
+            ev: S.ev,
+            tasks: S.tasks
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    } catch (_) { }
+}
+
+function loadLocalState() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return;
+        ['userName', 'group', 'avatarUrl', 'dormId', 'campusId', 'customHome', 'role', 'taskSort', 'aiScenario'].forEach(k => {
+            if (p[k] !== undefined) S[k] = p[k];
+        });
+        if (p.subjectMultipliers && typeof p.subjectMultipliers === 'object') {
+            S.subjectMultipliers = { ...S.subjectMultipliers, ...p.subjectMultipliers };
+        }
+        if (Array.isArray(p.notifs) && p.notifs.length) S.notifs = p.notifs;
+        if (Array.isArray(p.ev) && p.ev.length) S.ev = p.ev;
+        if (Array.isArray(p.tasks) && p.tasks.length) S.tasks = p.tasks;
+    } catch (_) { }
+}
+
+async function persistSessionToServer() {
+    if (!S.userName || !S.group) return;
+    try {
+        await fetch('/api/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                full_name: S.userName,
+                group_code: S.group,
+                avatar_url: S.avatarUrl && S.avatarUrl.length < 200000 ? S.avatarUrl : '',
+                home_address: S.customHome || '',
+                state: {
+                    dormId: S.dormId,
+                    campusId: S.campusId,
+                    role: S.role,
+                    taskSort: S.taskSort,
+                    subjectMultipliers: S.subjectMultipliers,
+                    tasks: S.tasks,
+                    customEvents: S.ev.filter(e => e.k === 'own')
+                }
+            })
+        });
+    } catch (_) { }
+}
+
+const getDorm = () => DORMS.find(d => d.id === S.dormId) || DORMS[0];
+const getCampus = () => CAMPUSES.find(c => c.id === S.campusId) || CAMPUSES[0];
+
+function getOriginCoords() {
+    if (S.dormId === 'geo' && S.geoCoords) return S.geoCoords;
+    if (S.dormId === 'home' && S.customHome) {
+        const hit = ADDRESS_POOL.find(x => x.label.toLowerCase() === S.customHome.toLowerCase());
+        if (hit) return { lat: hit.lat, lon: hit.lon };
+    }
+    const d = getDorm();
+    return { lat: d.lat, lon: d.lon };
+}
+
+async function syncAutoRouteDuration() {
+    S.autoRouteMins = null;
+}
+
+function getTopTwoRoutes() {
+    const camp = getCampus();
+    const dorm = getDorm();
+
+    let base;
+    if (S.dormId === 'geo' && S.geoMins) {
+        base = S.geoMins;
+    } else if (S.dormId === 'home' && S.customHome) {
+        const hit = ADDRESS_POOL.find(x => x.label.toLowerCase() === S.customHome.toLowerCase());
+        base = hit ? hit.mins : 36;
+    } else {
+        const row = TRAVEL_MATRIX[S.dormId] || TRAVEL_MATRIX.d1;
+        base = row[S.campusId] || 30;
+    }
+
+    const altMins = base + 6;
+    const nowM = mins(NOW);
+
+    const originTitle = S.dormId === 'home'
+        ? (S.customHome || 'Домашний адрес')
+        : S.dormId === 'geo'
+            ? 'Текущая геолокация'
+            : `${dorm.name} · ${dorm.addr}`;
+
+    const originMetroShort = (dorm.metro || 'м. Отправления').split('/')[0].trim();
+    const campMetroShort = (camp.metro || 'м. Назначения').split('/')[0].trim();
+    const busList = dorm.bus || 'Т22, 86';
+    const mainBus = busList.split(',')[0].trim();
+    const campLineShort = (camp.line || 'МЦК').split('/')[0].trim();
+
+    if (base <= 12) {
+        const halfWalk = Math.max(2, Math.floor(base / 2));
+        return [
+            {
+                id: 0,
+                mins: base,
+                totalWithBuffer: base + SAFETY_BUFFER,
+                tag: 'Оптимальный · Пешком',
+                depart: fmt(nowM),
+                arr: fmt(nowM + base),
+                arrWithBuffer: fmt(nowM + base + SAFETY_BUFFER),
+                cost: 'Бесплатно · без пересадок',
+                walkTotal: `${base} мин пешком (${Math.round(base * 75)} м)`,
+                steps: [{ type: 'walk', text: `${base} мин` }],
+                nodes: [
+                    { time: fmt(nowM), badge: 'Старт', title: originTitle, sub: 'Выход из здания' },
+                    { time: fmt(nowM + halfWalk), badge: 'Пешком', title: 'Переход по кварталу', sub: `${halfWalk} мин пути` },
+                    { time: fmt(nowM + base), badge: 'Финиш', title: camp.name, sub: camp.addr }
+                ],
+                legs: [
+                    {
+                        kind: 'walk',
+                        icon: '🚶',
+                        title: `Пешком от точки старта · ${base} мин`,
+                        desc: `От «${originTitle}» до корпуса «${camp.name}» (${camp.addr}).`
+                    },
+                    {
+                        kind: 'finish',
+                        icon: '🏛',
+                        title: `Прибытие к корпусу в ${fmt(nowM + base)}`,
+                        desc: `С учётом запаса ${SAFETY_BUFFER} мин на вход и проход — к ${fmt(nowM + base + SAFETY_BUFFER)}.`
+                    }
+                ]
+            },
+            {
+                id: 1,
+                mins: base + 3,
+                totalWithBuffer: base + 3 + SAFETY_BUFFER,
+                tag: 'Наземный транспорт',
+                depart: fmt(nowM),
+                arr: fmt(nowM + base + 3),
+                arrWithBuffer: fmt(nowM + base + 3 + SAFETY_BUFFER),
+                cost: '67 ₽ по «Тройке» · 1 пересадка',
+                walkTotal: '4 мин пешком',
+                steps: [
+                    { type: 'walk', text: '2 мин' },
+                    { type: 'bus', badge: mainBus },
+                    { type: 'walk', text: '2 мин' }
+                ],
+                nodes: [
+                    { time: fmt(nowM), badge: '2 мин', title: 'Остановка рядом', sub: originTitle },
+                    { time: fmt(nowM + 2), badge: `№ ${mainBus}`, title: `Автобус ${busList}`, sub: `До «${camp.name}»` },
+                    { time: fmt(nowM + base + 3), badge: 'Финиш', title: camp.name, sub: `Прибытие в ${fmt(nowM + base + 3)}` }
+                ],
+                legs: [
+                    {
+                        kind: 'walk',
+                        icon: '🚶',
+                        title: 'Пешком до остановки · 2 мин',
+                        desc: `Выход от «${originTitle}» на ближайшую остановку.`
+                    },
+                    {
+                        kind: 'bus',
+                        icon: '🚌',
+                        title: `Автобус ${busList} · ${Math.max(3, base - 1)} мин`,
+                        desc: `Проезд в сторону «${camp.name}» (${camp.addr}).`
+                    },
+                    {
+                        kind: 'finish',
+                        icon: '🏛',
+                        title: `Пешком до корпуса · 2 мин (в ${fmt(nowM + base + 3)})`,
+                        desc: `Вход в корпус «${camp.name}».`
+                    }
+                ]
+            }
+        ];
+    }
+
+    const walk1 = 6;
+    const walk2 = 7;
+    const metroRide = Math.max(5, base - walk1 - walk2);
+
+    const altWalk1 = 4;
+    const altWalk2 = 2;
+    const altWalk3 = 3;
+    const busRide = Math.max(4, Math.round((altMins - altWalk1 - altWalk2 - altWalk3) * 0.45));
+    const metroAltRide = Math.max(4, altMins - altWalk1 - altWalk2 - altWalk3 - busRide);
+
+    return [
+        {
+            id: 0,
+            mins: base,
+            totalWithBuffer: base + SAFETY_BUFFER,
+            tag: 'Самый быстрый',
+            depart: fmt(nowM),
+            arr: fmt(nowM + base),
+            arrWithBuffer: fmt(nowM + base + SAFETY_BUFFER),
+            cost: '67 ₽ по «Тройке» · 0 пересадок',
+            walkTotal: `${walk1 + walk2} мин пешком`,
+            steps: [
+                { type: 'walk', text: `${walk1} мин` },
+                { type: 'metro', badge: campMetroShort.replace('м. ', '') },
+                { type: 'walk', text: `${walk2} мин` }
+            ],
+            nodes: [
+                { time: fmt(nowM), badge: `${walk1} мин`, title: originMetroShort, sub: 'Подход к метро' },
+                { time: fmt(nowM + walk1), badge: 'Метро', title: campMetroShort, sub: `${metroRide} мин в пути` },
+                { time: fmt(nowM + walk1 + metroRide), badge: `${walk2} мин`, title: camp.name, sub: `Прибытие в ${fmt(nowM + base)}` }
+            ],
+            legs: [
+                {
+                    kind: 'walk',
+                    icon: '🚶',
+                    title: `Пешком до ${originMetroShort} · ${walk1} мин`,
+                    desc: `От: ${originTitle}.`
+                },
+                {
+                    kind: 'metro',
+                    icon: '🚇',
+                    title: `Поездка до ${campMetroShort} · ${metroRide} мин`,
+                    desc: `Линии: ${dorm.line} → ${camp.line}.`
+                },
+                {
+                    kind: 'finish',
+                    icon: '🏛',
+                    title: `Пешком до корпуса «${camp.name}» · ${walk2} мин`,
+                    desc: `Адрес: ${camp.addr}. Чистое время в пути ${base} мин (прибытие в ${fmt(nowM + base)}), с запасом ${SAFETY_BUFFER} мин — ${base + SAFETY_BUFFER} мин.`
+                }
+            ]
+        },
+        {
+            id: 1,
+            mins: altMins,
+            totalWithBuffer: altMins + SAFETY_BUFFER,
+            tag: 'Меньше пешком',
+            depart: fmt(nowM),
+            arr: fmt(nowM + altMins),
+            arrWithBuffer: fmt(nowM + altMins + SAFETY_BUFFER),
+            cost: '90 ₽ («90 минут») · 1 пересадка',
+            walkTotal: `${altWalk1 + altWalk2 + altWalk3} мин пешком`,
+            steps: [
+                { type: 'walk', text: `${altWalk1} мин` },
+                { type: 'bus', badge: mainBus },
+                { type: 'walk', text: `${altWalk2} мин` },
+                { type: 'metro', badge: campLineShort },
+                { type: 'walk', text: `${altWalk3} мин` }
+            ],
+            nodes: [
+                { time: fmt(nowM), badge: `${altWalk1} мин`, title: 'Остановка', sub: dorm.name },
+                { time: fmt(nowM + altWalk1), badge: `№ ${mainBus}`, title: `Автобус ${mainBus}`, sub: `${busRide} мин до узла` },
+                { time: fmt(nowM + altWalk1 + busRide + altWalk2), badge: campLineShort, title: campMetroShort, sub: `${metroAltRide} мин на линии` },
+                { time: fmt(nowM + altMins), badge: 'Финиш', title: camp.name, sub: `Прибытие в ${fmt(nowM + altMins)}` }
+            ],
+            legs: [
+                {
+                    kind: 'walk',
+                    icon: '🚶',
+                    title: `Пешком до остановки · ${altWalk1} мин`,
+                    desc: `От «${originTitle}» к остановке маршрута ${busList}.`
+                },
+                {
+                    kind: 'bus',
+                    icon: '🚌',
+                    title: `Автобус ${busList} · ${busRide} мин`,
+                    desc: `До пересадочного узла (${campLineShort}), далее переход ${altWalk2} мин.`
+                },
+                {
+                    kind: 'metro',
+                    icon: '🚇',
+                    title: `Линия ${campLineShort} до ${campMetroShort} · ${metroAltRide} мин`,
+                    desc: `Поездка до станции у корпуса.`
+                },
+                {
+                    kind: 'finish',
+                    icon: '🏛',
+                    title: `Пешком до корпуса «${camp.name}» · ${altWalk3} мин`,
+                    desc: `До ${camp.addr}. Прибытие в ${fmt(nowM + altMins)}, с запасом ${SAFETY_BUFFER} мин — ${altMins + SAFETY_BUFFER} мин.`
+                }
+            ]
+        }
+    ];
+}
+
+function baseTravelMins() {
+    const routes = getTopTwoRoutes();
+    const idx = S.selectedRouteIdx >= 0 ? S.selectedRouteIdx : 0;
+    const chosen = routes[idx] || routes[0];
+    return chosen.mins;
+}
+
+function travelMins() {
+    return baseTravelMins() + SAFETY_BUFFER;
+}
+
+function fromLabel() {
+    if (S.dormId === 'geo') return 'вашей геолокации';
+    if (S.dormId === 'home') return S.customHome ? `дома (${S.customHome})` : 'дома';
+    return getDorm().gen;
+}
+
+function formatDateIso(monthIdx, dayNum) {
+    const m = MONTHS[monthIdx] || MONTHS[0];
+    return `${m.year}-${String(m.month0 + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+}
+
+function yandexMapUrls() {
+    const camp = getCampus();
+    if (S.dormId === 'home' && S.customHome) {
+        const fromEnc = encodeURIComponent(S.customHome);
+        const toEnc = encodeURIComponent(`Москва, ${camp.addr}`);
+        return {
+            widgetUrl: `https://yandex.ru/map-widget/v1/?rtext=${fromEnc}~${toEnc}&rtt=mt&z=12`,
+            external: `https://yandex.ru/maps/?rtext=${fromEnc}~${toEnc}&rtt=mt`
+        };
+    }
+    const orig = getOriginCoords();
+    return {
+        widgetUrl: `https://yandex.ru/map-widget/v1/?rtext=${orig.lat},${orig.lon}~${camp.lat},${camp.lon}&rtt=mt&z=12`,
+        external: `https://yandex.ru/maps/?rtext=${orig.lat},${orig.lon}~${camp.lat},${camp.lon}&rtt=mt`
+    };
+}
+
+function weekdayForDate(monthIdx, dayNum) {
+    const m = MONTHS[monthIdx] || MONTHS[0];
+    return (m.startBlank + dayNum - 1) % 7;
+}
+
+function weekBucketForDate(monthIdx, dayNum) {
+    const m = MONTHS[monthIdx] || MONTHS[0];
+    const slot = m.startBlank + dayNum - 1;
+    return Math.min(1, Math.floor(slot / 7) + (monthIdx > 0 ? 1 : 0));
+}
+
+function filteredTeachers() {
+    const q = (S.teacherInput || S.selectedTeacher || '').trim().toLowerCase();
+    const pool = S.knownTeachers.length
+        ? S.knownTeachers
+        : [
+            { full: 'Иванов Алексей Сергеевич', short: 'Иванов А.С.' },
+            { full: 'Смирнова Елена Викторовна', short: 'Смирнова Е.В.' },
+            { full: 'Соколов Дмитрий Игоревич', short: 'Соколов Д.И.' }
+        ];
+    if (!q) return pool.slice(0, 10);
+    return pool.filter(t => t.full.toLowerCase().includes(q) || t.short.toLowerCase().includes(q)).slice(0, 10);
+}
+
+function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
+    const iso = formatDateIso(monthIdx, dayNum);
+    const remoteMap = mode === 'session'
+        ? S.remoteSessionDays
+        : mode === 'teacher'
+            ? S.remoteTeacherDays
+            : S.remoteStudyDays;
+
+    if (remoteMap && Array.isArray(remoteMap[iso])) {
+        const mapped = remoteMap[iso].map((item, idx) => {
+            const parts = String(item.time || '09:00-10:30').split('-');
+            return {
+                id: `rem-${mode}-${iso}-${idx}`,
+                d: weekdayForDate(monthIdx, dayNum),
+                s: (parts[0] || '09:00').trim(),
+                e: (parts[1] || '10:30').trim(),
+                t: item.subject || 'Занятие',
+                r: Array.isArray(item.audience) && item.audience.length ? `ауд. ${item.audience.join(', ')}` : '',
+                k: 'pair',
+                st: '',
+                rep: '',
+                w: 0,
+                dateIso: iso
+            };
+        });
+        const customOwn = mode === 'teacher' ? [] : S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
+        return sorted([...mapped, ...customOwn]);
+    }
+
+    const wd = weekdayForDate(monthIdx, dayNum);
+    if (mode === 'teacher') {
+        const needle = (S.selectedTeacher || S.teacherInput || '').trim().toLowerCase();
+        if (!needle) return [];
+        const shortNeedle = shortenFioClient(needle).toLowerCase();
+        return sorted(S.ev.filter(x => x.d === wd && x.k === 'pair' && (x.t.toLowerCase().includes(needle) || x.t.toLowerCase().includes(shortNeedle))));
+    }
+    if (mode === 'session') {
+        const baseSess = S.sessionEv.filter(x => x.d === wd);
+        const customSess = S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
+        return sorted([...baseSess, ...customSess]);
+    }
+    const wBucket = weekBucketForDate(monthIdx, dayNum);
+    return sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
+}
+
+function getGroupSuggestionsState() {
+    const q = S.groupSearch.trim().toLowerCase();
+    const exactGroup = q
+        ? S.allGroups.find(g => g.toLowerCase() === q)
+        : '';
+    const suggestions = exactGroup
+        ? [exactGroup]
+        : (q ? S.allGroups.filter(g => g.toLowerCase().includes(q)) : S.allGroups).slice(0, 5);
+    const hasInvalidInput = q.length >= 3 && !exactGroup && !suggestions.length;
+    const errorText = S.regError || (hasInvalidInput ? 'Такой группы нет в базе. Проверьте номер или выберите вариант из списка.' : '');
+    return { q, exactGroup, suggestions, hasInvalidInput, errorText };
+}
+
+function updateGroupSuggestionsDom() {
+    const input = $('#reg-group-input');
+    const box = input?.closest('.addr-box');
+    const errBox = $('#reg-error');
+    if (!input || !box) return;
+
+    const { q, exactGroup, suggestions, hasInvalidInput, errorText } = getGroupSuggestionsState();
+    input.classList.toggle('is-invalid', hasInvalidInput);
+
+    let listEl = box.querySelector('.auth-suggest-list');
+    if (suggestions.length) {
+        if (!listEl) {
+            listEl = document.createElement('div');
+            listEl.className = 'suggest-list auth-suggest-list';
+            box.appendChild(listEl);
+        }
+        listEl.innerHTML = suggestions.map(g => `
+            <button type="button" class="suggest-item ${exactGroup === g ? 'on' : ''}" data-a="pick-reg-group" data-v="${esc(g)}">
+                <span><b>${esc(g)}</b></span>
+                <small>${exactGroup === g ? 'Точное совпадение' : 'Выбрать группу'}</small>
+            </button>
+        `).join('');
+    } else if (listEl) {
+        listEl.remove();
+    }
+
+    const hintEl = box.parentElement?.querySelector('.auth-hint');
+    if (!q && !S.allGroups.length) {
+        if (!hintEl && errBox) {
+            const h = document.createElement('span');
+            h.className = 'auth-hint';
+            h.textContent = 'Загружаем список групп...';
+            box.parentElement.insertBefore(h, errBox);
+        }
+    } else if (hintEl) {
+        hintEl.remove();
+    }
+
+    if (errBox) errBox.textContent = errorText;
+}
+
+async function fetchGroupsCatalog(q = '') {
+    try {
+        const res = await fetch(`/api/groups${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.groups)) S.allGroups = data.groups;
+            const authBox = $('#auth');
+            if (authBox && !authBox.hidden) {
+                if (S.authMode === 'register' && S.regStep === 1 && $('#reg-group-input')) {
+                    updateGroupSuggestionsDom();
+                } else {
+                    renderAuthCard();
+                }
+            }
+        }
+    } catch (_) { }
+}
+
+async function fetchTeachersCatalog(q = '') {
+    try {
+        const res = await fetch(`/api/teachers?q=${encodeURIComponent(q)}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.teachers)) S.knownTeachers = data.teachers;
+        }
+    } catch (_) { }
+}
+
+function parseMospolyGridToEvents(data) {
+    const rebuilt = [];
+    if (data && Array.isArray(data.grid)) {
+        data.grid.forEach((dayLessons, dayIndex) => {
+            if (!Array.isArray(dayLessons)) return;
+            dayLessons.forEach(lessonList => {
+                if (!Array.isArray(lessonList)) return;
+                lessonList.forEach(lesson => {
+                    if (!lesson || !lesson.subject) return;
+                    const parts = String(lesson.time || '09:00-10:30').split('-');
+                    const aud = Array.isArray(lesson.audience) && lesson.audience.length
+                        ? `ауд. ${lesson.audience.join(', ')}`
+                        : (lesson.aud || '');
+                    rebuilt.push(E(
+                        dayIndex,
+                        (parts[0] || '09:00').trim(),
+                        (parts[1] || '10:30').trim(),
+                        lesson.teacher ? `${lesson.subject} · ${lesson.teacher}` : lesson.subject,
+                        aud,
+                        'pair',
+                        0
+                    ));
+                });
+            });
+        });
+    }
+    return rebuilt;
+}
+
+async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherOverride = '') {
+    const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
+    const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
+    if (mode !== 'teacher' && !grp) return;
+
+    const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
+    const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
+
+    try {
+        const url = `/schedule?group=${encodeURIComponent(grp)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Локальный /schedule недоступен');
+        const data = await response.json();
+
+        if (Array.isArray(data.teachers) && data.teachers.length && !S.knownTeachers.length) {
+            S.knownTeachers = data.teachers;
+        }
+        if (data && data.days && typeof data.days === 'object') {
+            S.schedFallback = data.fallback === true;
+            if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
+            else if (mode === 'teacher') S.remoteTeacherDays = { ...data.days };
+            else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
+        }
+        if (mode === 'study') {
+            const customOwn = S.ev.filter(e => e.k === 'own');
+            const rebuilt = parseMospolyGridToEvents(data);
+            if (rebuilt.length) S.ev = [...rebuilt, ...customOwn];
+        }
+        if (grp && mode !== 'teacher') S.group = grp;
+        render();
+        return;
+    } catch (_) { }
+
+    // Фолбэк напрямую к расписанию Мосполитеха по группе
+    if (mode === 'study' && grp) {
+        const directUrls = [
+            `https://rasp.dmami.ru/site/group?group=${encodeURIComponent(grp)}&session=0`,
+            `https://rasp.dmami.ru/?group=${encodeURIComponent(grp)}&json=1`
+        ];
+        for (const u of directUrls) {
+            try {
+                const r = await fetch(u);
+                if (!r.ok) continue;
+                const d = await r.json();
+                const customOwn = S.ev.filter(e => e.k === 'own');
+                const rebuilt = parseMospolyGridToEvents(d);
+                if (rebuilt.length) {
+                    S.ev = [...rebuilt, ...customOwn];
+                    S.group = grp;
+                    S.schedFallback = false;
+                    render();
+                    return;
+                }
+            } catch (_) { }
+        }
+    }
+
+    render();
+}
+const TOUR = [
+    ['Расчёт подъёма и выхода', 'Определяет время пробуждения и выхода с учётом пути от общежития или домашнего адреса и запаса на дорогу.', 'tab', 'home', 'Главная'],
+    ['Маршруты до корпусов', 'Показывает топ-2 варианта дороги с пересадками как в Яндекс.Картах и автоматически подставляет время пути.', 'tab', 'nav', 'Навигация'],
+    ['Умный календарь', 'Показывает сетку месяцев, режим занятий, сессии и общее расписание всех преподавателей вуза.', 'tab', 'cal', 'Расписание'],
+    ['Приоритеты заданий', 'Помогает выстроить порядок работы над заданиями по срокам сдачи и оценке трудоёмкости.', 'tab', 'tasks', 'Задания']
+];
+
+function tourIllustration(i) {
+    if (i === 0) {
+        return `<svg viewBox="0 0 440 165" fill="none">
+          <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
+          <rect x="38" y="32" width="54" height="54" rx="16" fill="var(--rd-light)"/>
+          <circle cx="65" cy="59" r="14" stroke="var(--rd)" stroke-width="2.5"/>
+          <path d="M65 51v8l5 3" stroke="var(--rd)" stroke-width="2.5" stroke-linecap="round"/>
+          <text x="108" y="52" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11" font-weight="700">ПОДЪЁМ И ВЫХОД</text>
+          <text x="108" y="79" fill="var(--tx)" font-family="Onest, sans-serif" font-size="21" font-weight="800">Подъём 08:10 · Выход 08:50</text>
+          <rect x="38" y="106" width="114" height="28" rx="9" fill="var(--blue-light)"/>
+          <text x="95" y="124" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Дорога 32 мин</text>
+          <rect x="162" y="106" width="128" height="28" rx="9" fill="var(--pur-light)"/>
+          <text x="226" y="124" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">+5 мин на дорогу</text>
+          <rect x="300" y="106" width="102" height="28" rx="9" fill="var(--rd)"/>
+          <text x="351" y="124" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="11" font-weight="700">Занятие 09:30</text>
+        </svg>`;
+    }
+    if (i === 1) {
+        return `<svg viewBox="0 0 440 165" fill="none">
+          <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
+          <path d="M18 56h404M18 110h404M132 12v140M296 12v140" stroke="var(--ln)" stroke-width="2"/>
+          <rect x="148" y="26" width="68" height="36" rx="10" fill="var(--pur-light)"/>
+          <rect x="312" y="84" width="76" height="44" rx="12" fill="var(--blue-light)"/>
+          <path d="M80 122 L154 96 L212 62 L324 44" stroke="var(--rd)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="80" cy="122" r="10" fill="var(--sf)" stroke="var(--rd)" stroke-width="4.5"/>
+          <path d="M324 20c-9 0-16 7-16 16 0 11 16 24 16 24s16-13 16-24c0-9-7-16-16-16z" fill="var(--rd)"/>
+          <circle cx="324" cy="36" r="5" fill="#fff"/>
+          <rect x="172" y="102" width="122" height="36" rx="12" fill="var(--sf)" stroke="var(--ln)"/>
+          <text x="233" y="125" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="800">24 мин · 67 ₽</text>
+        </svg>`;
+    }
+    if (i === 2) {
+        return `<svg viewBox="0 0 440 165" fill="none">
+          <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
+          <rect x="38" y="28" width="90" height="28" rx="8" fill="var(--s2)" stroke="var(--ln)"/>
+          <text x="83" y="46" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="600">Сборы</text>
+          <rect x="134" y="28" width="114" height="28" rx="8" fill="var(--blue-light)"/>
+          <text x="191" y="46" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Дорога 32 мин</text>
+          <rect x="254" y="28" width="148" height="28" rx="8" fill="var(--rd)"/>
+          <text x="328" y="46" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="11" font-weight="700">10:40 Программирование</text>
+          <rect x="38" y="70" width="364" height="64" rx="14" fill="var(--s2)"/>
+          <rect x="52" y="82" width="5" height="40" rx="2.5" fill="var(--rd)"/>
+          <text x="70" y="100" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="700">Программирование · Смирнова Е.В.</text>
+          <text x="70" y="119" fill="var(--mu)" font-family="Onest, sans-serif" font-size="12">Занятия, сессия и преподаватели</text>
+        </svg>`;
+    }
+    return `<svg viewBox="0 0 440 165" fill="none">
+      <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
+      <rect x="36" y="26" width="368" height="50" rx="12" fill="var(--s2)"/>
+      <text x="52" y="47" fill="var(--tx)" font-family="Onest, sans-serif" font-size="13" font-weight="700">Лабораторная работа №3</text>
+      <rect x="324" y="34" width="66" height="22" rx="7" fill="var(--rd-light)"/>
+      <text x="357" y="49" text-anchor="middle" fill="var(--rd)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Срочно</text>
+      <rect x="52" y="60" width="244" height="6" rx="3" fill="var(--ln)"/>
+      <rect x="52" y="60" width="196" height="6" rx="3" fill="var(--rd)"/>
+      <rect x="36" y="86" width="368" height="50" rx="12" fill="var(--s2)"/>
+      <text x="52" y="107" fill="var(--tx)" font-family="Onest, sans-serif" font-size="13" font-weight="700">Лабораторная работа №2</text>
+      <rect x="312" y="94" width="78" height="22" rx="7" fill="var(--pur-light)"/>
+      <text x="351" y="109" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">В планах</text>
+      <rect x="52" y="120" width="244" height="6" rx="3" fill="var(--ln)"/>
+      <rect x="52" y="120" width="142" height="6" rx="3" fill="var(--pur)"/>
+    </svg>`;
+}
+
+function toast(t) {
+    const e = $('#toast');
+    if (!e) return;
+    e.textContent = t;
+    e.classList.add('on');
+    clearTimeout(toast.h);
+    toast.h = setTimeout(() => e.classList.remove('on'), 2800);
+}
+
+const sorted = a => a.slice().sort((x, y) => (x.s < y.s ? -1 : x.s > y.s ? 1 : 0));
+
+function subjectCoeff(task) {
+    return S.subjectMultipliers[task.c] || 1.0;
+}
+
+const est = k => Number((k.d * 1.5 * subjectCoeff(k)).toFixed(1));
+const dlT = k => (k.dl[0] === T ? 'Сегодня' : k.dl[0] === T + 1 ? 'Завтра' : DAYS[k.dl[0]][0]) + ', ' + k.dl[1];
+
+function prio(k) {
+    const abs = k.dl[0] * 1440 + mins(k.dl[1]);
+    const hoursLeft = Math.max(1, (abs - NM) / 60);
+    const r = est(k) / hoursLeft;
+    const st = abs - est(k) * 120;
+    return {
+        r,
+        lbl: r >= .15 ? 'Срочно' : r >= .04 ? 'Скоро' : 'В планах',
+        start: st <= NM ? 'уже пора начинать' : DAYS[Math.floor(st / 1440)][0] + ' ' + fmt(floor5(st))
+    };
+}
+
+function ranked() {
+    const list = S.tasks.slice();
+    if (S.taskSort === 'deadline') {
+        return list.sort((a, b) => (a.dl[0] * 1440 + mins(a.dl[1])) - (b.dl[0] * 1440 + mins(b.dl[1])));
+    }
+    if (S.taskSort === 'diff') return list.sort((a, b) => b.d - a.d);
+    if (S.taskSort === 'hours') return list.sort((a, b) => est(b) - est(a));
+    return list.sort((a, b) => prio(b).r - prio(a).r);
+}
+
+const pairs = (d, w = 0) => sorted(S.ev.filter(x => x.d === d && x.w === w && x.k === 'pair' && x.st !== 'x'));
+
+const headmanControl = () => `
+  <label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>
+  ${S.role === 'm' ? `<button type="button" class="ghost" data-a="open-headman" style="justify-self:start; margin-top:4px;">Открыть панель старосты</button>` : ''}
+`;
+
+const evH = (x, hl) => `<li class="ev ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+
+function wakeInfo() {
+    const p = pairs(T + 1, 0)[0];
+    if (!p) return null;
+    const baseWay = baseTravelMins();
+    const minsWay = travelMins();
+    const res = S.off ? 20 : 10;
+    const rawDep = mins(p.s) - minsWay - res;
+    const dep = floor5(rawDep);
+    const up = floor5(dep - 40);
+    return { p, baseWay, minsWay, res, dep, up };
+}
+
+function renderLightWorkloadChart(hoursList, activeIdx) {
+    const maxHours = Math.max(6, ...hoursList);
+    const activeHrs = hoursList[activeIdx] ?? hoursList[2];
+    const activeDayName = DAYS_SHORT[activeIdx] || 'Ср';
+
+    return `<div class="light-chart">
+      <div class="light-chart-head">
+        <span class="mu">Нагрузка по дням</span>
+        <b>${activeDayName} · ~${activeHrs} ч</b>
+      </div>
+      <div class="light-bars">
+        ${hoursList.map((hrs, idx) => {
+        const pct = Math.max(14, Math.round((hrs / maxHours) * 100));
+        const sel = idx === activeIdx;
+        return `<button type="button" class="lbar-col ${sel ? 'on' : ''}" data-a="graph-day" data-v="${idx}">
+              <span class="lbar-num">${hrs}ч</span>
+              <span class="lbar-track"><i style="height:${pct}%"></i></span>
+              <span class="lbar-day">${DAYS_SHORT[idx]}</span>
+            </button>`;
+    }).join('')}
+      </div>
+    </div>`;
+}
+
+function renderStudentGrowthStats() {
+    const feedbackCount = S.tasks.reduce((acc, t) => acc + Math.max(0, (t.n || 0) - 35), 0);
+    const skillGrowthPct = Math.min(96, 68 + feedbackCount * 4);
+    const pacePct = Math.min(95, 74 + STREAK_DAYS * 3);
+    const rewardProgressPct = Math.round((REWARDS.length / 8) * 100);
+    const calibrationPct = Math.min(98, 82 + feedbackCount * 3);
+
+    const ring = (pct, color, valueText, title, desc) => {
+        const c = 2 * Math.PI * 30;
+        const dash = Math.round((pct / 100) * c);
+        return `<div class="stat-tile">
+          <div class="stat-ring">
+            <svg viewBox="0 0 76 76" width="76" height="76">
+              <circle class="ring-track" cx="38" cy="38" r="30" fill="none" stroke="var(--ln)" stroke-width="7"/>
+              <circle class="ring-value" cx="38" cy="38" r="30" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${dash} ${c.toFixed(1)}" transform="rotate(-90 38 38)"/>
+            </svg>
+            <span>${esc(valueText)}</span>
+          </div>
+          <div class="stat-copy">
+            <b>${esc(title)}</b>
+            <p class="mu">${esc(desc)}</p>
+          </div>
+        </div>`;
+    };
+
+    return `<div class="card growth-panel" style="margin-top:16px;">
+      <div class="growth-header">
+        <h2>Динамика и прогресс</h2>
+        <span class="mu">Рост темпа, наград и точности оценки</span>
+      </div>
+      <div class="growth-grid-2x2">
+        ${ring(skillGrowthPct, '#EC2550', `${skillGrowthPct}%`, 'Рост темпа и выносливости', 'Насколько уверенно закрываются учебные задачи с учётом практики и оценок сложности.')}
+        ${ring(pacePct, '#9164C9', `${STREAK_DAYS} дн.`, 'Серия учебных дней', 'Непрерывный ритм работы с расписанием, сроками и маршрутами до корпусов.')}
+        ${ring(rewardProgressPct, '#2C5BBA', `${REWARDS.length}/8`, 'Коллекция наград', 'Открытые разовые и количественные достижения за дисциплину и вовремя сданные работы.')}
+        ${ring(calibrationPct, '#16A34A', `${calibrationPct}%`, 'Калибровка оценок', 'Точность прогноза часов по предметам после твоих отметок «Легче / Сложнее».')}
+      </div>
+    </div>`;
+}
+
+function buildSmartAiRecommendation() {
+    const top = ranked()[0];
+    const p = prio(top);
+    const coeff = subjectCoeff(top);
+    const estHours = est(top);
+    const freeDayIdx = [5, 6, 0, 2, 1, 4, 3].find(idx => pairs(idx, 0).length <= 1) ?? 5;
+    const freeDayName = DAYS_SHORT[freeDayIdx];
+
+    let rationale = `Срок сдачи ${dlT(top).toLowerCase()}, трудоёмкость ~${estHours} ч (коэффициент предмета ${coeff.toFixed(2)}×).`;
+    if (top.lastFeedback === 'harder') rationale += ' Оценка увеличена после отзыва «Было сложнее».';
+    else if (top.lastFeedback === 'easier') rationale += ' Оценка снижена после отзыва «Было легче».';
+
+    return { top, p, estHours, coeff, freeDayName, rationale };
+}
+
+function getAiScenarioInsight(code) {
+    const off = S.off;
+    const cp = off ? 'Копия расписания' : 'Расписание Мосполитеха';
+    const sd = off ? 'Копия заданий' : 'План заданий';
+    const camp = getCampus(), baseWay = baseTravelMins(), minsWay = travelMins();
+
+    if (code === 'route') {
+        return {
+            title: `Оптимальный маршрут до ${camp.dat}`,
+            text: `Дорога от ${fromLabel()} до адреса ${camp.addr} (${camp.metro}) занимает ~${baseWay} мин, с учётом буфера ${SAFETY_BUFFER} мин — ровно ${minsWay} мин.`,
+            src: ['Навигация и Яндекс.Карты', camp.metro],
+            conf: 94,
+            act: ['tab', 'nav', 'Открыть карту и варианты']
+        };
+    }
+    if (code === 'tasks') {
+        const k = ranked()[0], p = prio(k);
+        return {
+            title: `Разбор дедлайна: ${k.t}`,
+            text: `Предмет «${k.c}», сдача ${dlT(k).toLowerCase()}. Прогноз трудоёмкости ~${est(k)} ч (сложность ${k.d.toFixed(1)} из 5, коэф. ${subjectCoeff(k).toFixed(2)}×). Начать стоит не позже: ${p.start}.`,
+            src: [sd, 'Калибровка сложности'],
+            conf: off ? 62 : 91,
+            act: ['tab', 'tasks', 'Перейти к заданиям']
+        };
+    }
+    if (code === 'rooms') {
+        const c = S.ev.filter(x => x.st);
+        const changesTxt = c.length
+            ? 'Зафиксированы изменения: ' + c.map(x => `«${x.t}» (${DAYS[x.d][0]}) — ${x.st === 'x' ? 'отменено' : 'перенесено на ' + x.s}`).join('; ') + '.'
+            : 'Переносов и отмен в расписании не обнаружено. Аудитории указаны в карточках занятий.';
+        return {
+            title: 'Аудитории и изменения расписания',
+            text: `${changesTxt} Основной учебный корпус: ${camp.name} (${camp.addr}).`,
+            src: [cp, 'Уведомления старосты'],
+            conf: off ? 60 : 95,
+            act: ['tab', 'cal', 'Открыть расписание']
+        };
+    }
+    const w = wakeInfo();
+    if (!w) {
+        return {
+            title: 'Режим сна и утреннего выхода',
+            text: 'На завтра занятий в расписании не стоит — будильник можно не ставить на раннее утро.',
+            src: [cp],
+            conf: 96,
+            act: ['tab', 'cal', 'Проверить календарь']
+        };
+    }
+    return {
+        title: `Подъём в ${fmt(w.up)} · Выход в ${fmt(w.dep)}`,
+        text: `Завтра первая пара — «${w.p.t}» в ${w.p.s}. С учётом дороги (${w.minsWay} мин) и утреннего резерва (${w.res} мин) выходить нужно в ${fmt(w.dep)}, а вставать в ${fmt(w.up)}.`,
+        src: [cp, 'Авторасчёт маршрута'],
+        conf: off ? 64 : 93,
+        act: ['alarm', fmt(w.up), `Поставить напоминание на ${fmt(w.up)}`]
+    };
+}
+
+const V = {
+    home() {
+        const td = pairs(T, 0);
+        const nx = td.find(x => x.s > NOW);
+        const first = td.find(x => x.e > NOW);
+        const top = ranked()[0];
+        const p = prio(top);
+        const gap = nx ? mins(nx.s) - mins(NOW) : 0;
+        const greeting = getDayGreeting();
+        const firstName = getFirstName(S.userName);
+
+        return `
+        ${S.showWelcomeBadge ? `<div class="welcome-chip"><b>${esc(greeting)}!</b><span>Группа ${esc(S.group)} · расписание и задачи синхронизированы.</span></div>` : ''}
+        <div class="greeting-header">
+            <h1>Привет, ${esc(firstName)}!</h1>
+            <span class="streak-pill" title="Серия учебных дней подряд">🔥 Серия: ${STREAK_DAYS} дн.</span>
+        </div>
+        <p class="mu" style="font-size:15px;">Всё под рукой — расписание группы ${esc(S.group)}, сроки сдачи и дорога до корпусов университета.</p>
+        
+        <div class="stats">
+            <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${td.length}</b><span>${pl(td.length, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
+            <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>задания в работе</span></div></div>
+            <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + gap % 60 + ' мин' : '—'}</b><span>до следующего занятия</span></div></div>
+        </div>
+
+        <div class="cols">
+            <div class="card">
+                <div class="row" style="margin-bottom:16px"><h2>Моё расписание</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
+                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu">Сегодня занятий нет — можно спокойно закрыть текущие задания.</li>'}</ul>
+            </div>
+            <div class="stack">
+                <div class="card">
+                    <div class="row" style="margin-bottom:16px"><h2>Мои задания</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
+                    <div class="dl">
+                        <span class="ico">${ic('clock')}</span>
+                        <div><b>${esc(top.t)}</b><br><span class="mu" style="font-size:13px">${esc(top.c)}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${esc(dlT(top))}</em></div>
+                    </div>
+                    <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}</p>
+                </div>
+
+                <div class="card dark">
+                    <div style="z-index:1"><h2>Умный планировщик</h2><p>Авторасчёт подъёма, разбор нагрузки и рекомендации по дедлайнам.</p></div>
+                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть планировщик">→</button>
+                </div>
+            </div>
+        </div>`;
+    },
+    ai() {
+        const smart = buildSmartAiRecommendation();
+        const totalEst = Number(S.tasks.reduce((acc, k) => acc + est(k), 0).toFixed(1));
+        const dayHours = [3.5, 5.0, 3.0, 6.5, 5.0, 2.0, 1.5];
+        const ringPct = Math.min(100, Math.round((totalEst / 16) * 100));
+        const dashLen = Math.round((ringPct / 100) * 339.3);
+        const insight = getAiScenarioInsight(S.aiScenario);
+
+        const scenarios = [
+            ['wake', 'clock', 'Утренний тайминг', 'Точное время подъёма и выхода'],
+            ['tasks', 'tasks', 'Анализ дедлайнов', 'Оценка часов и старт работ'],
+            ['route', 'nav', 'Логистика до вуза', 'Время в пути и пересадки'],
+            ['rooms', 'cal', 'Сводка по парам', 'Аудитории и переносы']
+        ];
+
+        return `<div class="card">
+ <div class="row"><h2>Тайм-менеджмент</h2><button class="link" data-a="tab" data-v="tasks">К заданиям →</button></div>
+ <p class="mu" style="font-size:13px; margin-top:6px;">Анализирует объём учебных заданий на неделю и подбирает оптимальное окно для лабораторных работ.</p>
+ <div class="tm">
+   <div class="ring">
+     <svg viewBox="0 0 132 132">
+       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
+       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${dashLen} 339.3" transform="rotate(-90 66 66)"/>
+     </svg>
+     <div class="ring-label"><b>~${totalEst} ч</b><small>на ${S.tasks.length} ${pl(S.tasks.length, ['задание', 'задания', 'заданий'])}</small></div>
+   </div>
+   ${renderLightWorkloadChart(dayHours, S.activeGraphDay)}
+ </div>
+ <div class="note">
+   <span class="ico">${ic('tasks')}</span>
+   <div>
+     <b>Приоритет: ${esc(smart.top.t)} (${esc(smart.p.lbl)})</b><br>
+     <span class="mu">${esc(smart.rationale)} Старт не позже: ${esc(smart.p.start)} · Удобный день для разгрузки: ${esc(smart.freeDayName)}.</span>
+   </div>
+ </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+ <div class="row">
+   <div>
+     <h2>Интеллектуальный помощник</h2>
+     <p class="mu" style="font-size:13px; margin:4px 0 0;">Выберите нужный сценарий — система мгновенно соберёт сводку по вашим данным.</p>
+   </div>
+ </div>
+ <div class="ai-scenarios">
+   ${scenarios.map(([id, iconName, title, sub]) => `
+     <button type="button" class="ai-sc-btn ${S.aiScenario === id ? 'on' : ''}" data-a="ai-scenario" data-v="${id}">
+       <span class="ai-sc-ico">${ic(iconName)}</span>
+       <div>
+         <b style="display:block; font-size:14px; color:var(--tx);">${esc(title)}</b>
+         <span class="mu" style="font-size:12.5px;">${esc(sub)}</span>
+       </div>
+     </button>
+   `).join('')}
+ </div>
+ <div class="ai-insight-box">
+   <div class="row" style="margin-bottom:6px;">
+     <b style="font-size:16px;">${esc(insight.title)}</b>
+     <em class="bd ${insight.conf < 70 ? 'w' : 'ok'}">Точность расчёта ${insight.conf}%</em>
+   </div>
+   <p style="margin:0; font-size:14px; line-height:1.5;">${esc(insight.text)}</p>
+   <div class="ai-insight-meta">
+     ${insight.src.map(s => `<em class="bd">${esc(s)}</em>`).join('')}
+     ${insight.act ? `<button type="button" class="ghost" style="margin-left:auto;" data-a="${insight.act[0]}" data-v="${esc(insight.act[1])}">${esc(insight.act[2])}</button>` : ''}
+   </div>
+ </div>
+</div>
+
+${renderStudentGrowthStats()}`;
+    },
+    cal() {
+        const m = MONTHS[S.monthIdx] || MONTHS[0];
+        const safeDay = Math.min(S.selectedDayNum, m.totalDays);
+        const wd = weekdayForDate(S.monthIdx, safeDay);
+        const list = eventsForDate(S.monthIdx, safeDay, S.calMode);
+        const fp = list.find(x => x.k === 'pair' && x.st !== 'x');
+        const first = (S.monthIdx === 0 && safeDay === 2 && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > NOW) : null;
+        const w = wakeInfo();
+        const minsWay = travelMins();
+
+        const cells = [];
+        for (let b = 0; b < m.startBlank; b++) {
+            cells.push(`<div class="cal-cell muted"></div>`);
+        }
+        for (let day = 1; day <= m.totalDays; day++) {
+            const dayEvs = eventsForDate(S.monthIdx, day, S.calMode).filter(x => x.st !== 'x');
+            const hasEv = dayEvs.length > 0;
+            const isSel = day === safeDay;
+            cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}</button>`);
+        }
+
+        const prepMins = 40;
+        const travelTotal = minsWay + (w ? w.res : 10);
+        const pairMins = fp ? Math.max(45, mins(fp.e) - mins(fp.s)) : 90;
+        const tSuggestions = filteredTeachers();
+
+        return `<div class="row" style="margin-bottom:18px; gap:10px;">
+ <h1>Расписание</h1>
+ <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+   <div class="mode-switch" role="group" aria-label="Режим расписания">
+     <button type="button" class="mode-btn ${S.calMode === 'study' ? 'on' : ''}" data-a="cal-mode" data-v="study">Занятия</button>
+     <button type="button" class="mode-btn ${S.calMode === 'session' ? 'on' : ''}" data-a="cal-mode" data-v="session">Сессия</button>
+     <button type="button" class="mode-btn ${S.calMode === 'teacher' ? 'on' : ''}" data-a="cal-mode" data-v="teacher">Преподаватели</button>
+   </div>
+   <button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
+ </div>
+</div>
+
+${S.schedFallback && S.calMode !== 'teacher' ? `<div class="card" style="margin-bottom:18px; border-color: color-mix(in srgb, var(--rd) 45%, var(--ln));">
+  <b style="font-size:14px;">Демо-расписание.</b>
+  <span class="mu" style="font-size:13px;">Официальное расписание для группы ${esc(S.group)} сейчас недоступно — показаны примерные занятия.</span>
+</div>` : ''}
+
+${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
+  <div class="row" style="margin-bottom:8px;">
+    <b style="font-size:14px;">Поиск по всем преподавателям и сотрудникам вуза</b>
+    <span class="mu" style="font-size:12px;">Показываются все занятия выбранного преподавателя</span>
+  </div>
+  <div class="addr-box">
+    <input type="text" id="teacher-input" value="${esc(S.teacherInput || S.selectedTeacher || '')}" placeholder="Начните вводить фамилию преподавателя..." autocomplete="off">
+    ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(t => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${esc(t.full)}"><span><b>${esc(t.short)}</b> <span class="mu">(${esc(t.full)})</span></span><small>Показать пары</small></button>`).join('')}</div>` : ''}
+  </div>
+</div>` : ''}
+
+${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="margin-top:0"><label>Название<input id="f-t" placeholder="Например, подготовка к экзамену"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div></div>` : ''}
+
+<div class="cal-layout">
+  <div class="card">
+    <div class="cal-head">
+      <button type="button" class="ghost" data-a="month" data-v="-1">← ${esc(m.prevLabel)}</button>
+      <span class="cal-month-title">${esc(m.name)}</span>
+      <button type="button" class="ghost" data-a="month" data-v="1">${esc(m.nextLabel)} →</button>
+    </div>
+    <div class="cal-weekdays">${DAYS_SHORT.map(d => `<span>${d}</span>`).join('')}</div>
+    <div class="cal-grid">${cells.join('')}</div>
+  </div>
+  <div class="card cal-day-card">
+    <div class="row">
+      <h2>${DAYS_SHORT[wd]}, ${safeDay} ${esc(m.genName)}</h2>
+      <span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span>
+    </div>
+    ${fp && S.calMode !== 'teacher' ? `<div class="cal-plan-box">
+      <div class="strip" aria-label="План утра перед первым занятием">
+        <i class="h" style="flex:${prepMins}">Сборы · ${prepMins}м</i>
+        <i class="h" style="flex:${travelTotal}">Дорога · ${travelTotal}м</i>
+        <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${esc(fp.s)}</i>
+      </div>
+    </div>` : ''}
+    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (S.monthIdx !== 0 || safeDay !== 2 || x === first))).join('') : `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть все его пары по всем группам.' : 'В этот день занятий и событий нет.'}</li>`}</ul>
+  </div>
+</div>`;
+    },
+    tasks() {
+        return `<div class="row" style="margin-bottom:6px;">
+          <h1>Мои задания</h1>
+          <div class="mode-switch" role="group" aria-label="Сортировка заданий">
+            <button type="button" class="mode-btn ${S.taskSort === 'prio' ? 'on' : ''}" data-a="task-sort" data-v="prio">По приоритету</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'deadline' ? 'on' : ''}" data-a="task-sort" data-v="deadline">По сроку</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="task-sort" data-v="diff">По сложности</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
+          </div>
+        </div>
+        <p class="mu">Порядок можно менять по приоритету, сроку сдачи, сложности или оценке часов. Отметки сложности уточняют прогноз.</p>
+        <div class="card" style="margin-top:20px">${ranked().map(k => {
+            const p = prio(k);
+            const coeff = subjectCoeff(k);
+            return `<div class="task">
+              <div class="row"><b>${esc(k.t)}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${esc(p.lbl)}</em></div>
+              <span class="mu" style="font-size:13px; display:block; margin:4px 0">${esc(k.c)} · Срок: ${esc(dlT(k))}</span>
+              <div class="bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
+              <span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5 (коэф. ${coeff.toFixed(2)}×), оценка ~${est(k)} ч. Начать не позже: ${esc(p.start)}.</span>
+              <div class="chips">
+                <button class="ghost" data-a="fb" data-v="${k.id}:easier">Было легче</button>
+                <button class="ghost" data-a="fb" data-v="${k.id}:expected">Как ожидал</button>
+                <button class="ghost" data-a="fb" data-v="${k.id}:harder">Было сложнее</button>
+              </div>
+            </div>`;
+        }).join('')}</div>`;
+    },
+    nav() {
+        const w = wakeInfo();
+        const camp = getCampus();
+        const ymap = yandexMapUrls();
+        const routes = getTopTwoRoutes();
+        const activeIdx = S.selectedRouteIdx >= 0 ? S.selectedRouteIdx : 0;
+        const chosen = routes[activeIdx] || routes[0];
+        const totalWithBuf = chosen.mins + SAFETY_BUFFER;
+
+        return `<h1>Навигация</h1><p class="mu" style="margin-bottom:20px;">Выберите точку отправления и корпус — карта построит маршрут, а время подъёма и выхода пересчитается автоматически.</p>
+ <div class="nav-grid">
+   <div class="card" style="padding:14px">
+     <div class="row" style="margin-bottom:12px; padding: 0 6px;">
+       <div><b>Маршрут до ${esc(camp.dat)}</b><br><span class="mu" style="font-size:13px">${esc(camp.addr)} · ${esc(camp.metro)}</span></div>
+       <em class="bd ok" id="route-time-badge">В пути: ~${chosen.mins} мин</em>
+     </div>
+
+     <div class="live-map-wrap">
+       <div class="map-hud">
+         <span class="map-hud-pill"><span class="map-hud-dot"></span>Яндекс.Карты · ${esc(camp.name)}</span>
+         <span class="map-hud-pill">Прибытие ~${esc(chosen.arr)}</span>
+       </div>
+       <iframe
+         id="ymap-frame"
+         src="${esc(ymap.widgetUrl)}"
+         width="100%"
+         height="100%"
+         frameborder="0"
+         allowfullscreen="true"
+         style="border:0; display:block; width:100%; height:100%;"
+         title="Маршрут в Яндекс.Картах">
+       </iframe>
+     </div>
+
+     <div id="ym-routes-container" class="ym-routes">
+       ${routes.map((r, idx) => {
+            const isOpen = S.selectedRouteIdx === idx;
+            const badgeClass = t => t === 'metro' ? 'metro' : t === 'bus' ? 'bus' : 'mcd';
+            return `
+             <button type="button" class="ym-route-card ${isOpen ? 'on' : ''}" data-a="pick-route" data-v="${idx}" aria-expanded="${isOpen}">
+               <div class="ym-head-row">
+                 <div>
+                   <div class="ym-duration">${r.mins} мин</div>
+                   <span class="ym-tag-pill">${esc(r.tag)}</span>
+                 </div>
+                 <div class="ym-arrival-box">
+                   <span class="ym-arrival">Приедете в ${esc(r.arr)}</span>
+                   <span class="ym-depart">Выход в ${esc(r.depart)}</span>
+                 </div>
+               </div>
+
+               <div class="ym-chain">
+                 ${r.steps.map((st, sIdx) => `
+                   ${sIdx > 0 ? '<span class="ym-arr">→</span>' : ''}
+                   <span class="ym-step">
+                     ${st.badge ? `<span class="ym-badge ${badgeClass(st.type)}">${esc(st.badge)}</span>` : ''}
+                     <span>${esc(st.text)}</span>
+                   </span>
+                 `).join('')}
+               </div>
+
+               <div class="ym-meta-row">
+                 <span>${esc(r.cost)} · ${esc(r.walkTotal)}</span>
+                 <span class="ym-expand-hint">${isOpen ? 'Скрыть шаги' : 'Подробнее'} <span class="ym-chevron">▾</span></span>
+               </div>
+
+               <div class="ym-details-anim">
+                 <div class="ym-details-inner">
+                   <div class="ym-timeline">
+                     ${r.legs.map(leg => `
+                       <div class="ym-leg">
+                         <div class="ym-leg-track">
+                           <div class="ym-leg-dot ${esc(leg.kind)}">${leg.icon}</div>
+                           <div class="ym-leg-line"></div>
+                         </div>
+                         <div class="ym-leg-body">
+                           <b>${esc(leg.title)}</b>
+                           <span>${esc(leg.desc)}</span>
+                         </div>
+                       </div>
+                     `).join('')}
+                   </div>
+                 </div>
+               </div>
+             </button>
+           `;
+        }).join('')}
+     </div>
+
+     <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding: 0 4px;">
+       <span class="mu" style="font-size: 12px;">В расчёт заложен запас +${SAFETY_BUFFER} мин на дорогу и вход.</span>
+       <a class="btn sm" href="${esc(ymap.external)}" target="_blank" rel="noopener" style="background:var(--blue); box-shadow:none;">Открыть в Яндекс.Картах ↗</a>
+     </div>
+   </div>
+
+   <div class="card">
+     <h2>Параметры поездки</h2>
+     <div class="f">
+       <label>Откуда вы едете
+         <select data-a="dorm">
+           ${S.dormId === 'geo' ? `<option value="geo" selected>По геолокации</option>` : ''}
+           ${DORMS.map(d => {
+            const label = d.id === 'home'
+                ? (S.customHome ? `Из дома: ${S.customHome}` : 'Из дома (укажите адрес в Профиле)')
+                : `${d.name} — ${d.addr}`;
+            return `<option value="${d.id}"${S.dormId === d.id ? ' selected' : ''}>${esc(label)}</option>`;
+        }).join('')}
+         </select>
+       </label>
+       <label>Куда вы едете
+         <select data-a="campus">
+           ${CAMPUSES.map(c => `<option value="${c.id}"${S.campusId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
+         </select>
+       </label>
+     </div>
+     <div class="chips" style="margin-bottom:16px;">
+       <button class="ghost" data-a="geo">По геолокации</button>
+       <button class="ghost" data-a="tab" data-v="me">Адрес дома</button>
+     </div>
+     <div class="route-summary">
+       <div class="row" style="margin:0 0 10px"><span class="mu">Время в пути (+${SAFETY_BUFFER} мин запас)</span><b style="font-size:18px; color:var(--rd)" id="total-time-text">${totalWithBuf} мин</b></div>
+       ${w ? `<div class="row" style="margin:0; padding-top:10px; border-top:1px solid var(--ln); gap:8px;"><span class="mu" style="font-size:13px">Завтра 1-е занятие в ${esc(w.p.s)}</span><span style="font-size:13px" id="nav-wake-text">подъём в <b>${fmt(w.up)}</b>, выход в <b>${fmt(w.dep)}</b></span></div>` : '<span class="mu">Завтра занятий нет.</span>'}
+     </div>
+   </div>
+ </div>`;
+    },
+    me() {
+        const q = (S.addrQuery || S.customHome || '').trim().toLowerCase();
+        const matches = S.showSuggest
+            ? ADDRESS_POOL.filter(item => !q || item.label.toLowerCase().includes(q) || item.tag.toLowerCase().includes(q)).slice(0, 5)
+            : [];
+        const visibleRewards = REWARDS.slice(0, 4);
+        const initials = getInitials(S.userName);
+        const email = buildStudentEmail(S.userName);
+        const currentTheme = getCurrentTheme();
+        const currentAccent = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#EC2550';
+
+        const themeLabels = {
+            light: 'Светлая',
+            dark: 'Тёмная',
+            obsidian: 'Обсидиан',
+            forest: 'Изумруд'
+        };
+
+        return `<h1>Профиль</h1>
+ <div class="me">
+    <div class="av-wrap">
+      <div class="av-squircle">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="Аватар">` : esc(initials)}</div>
+      <button type="button" class="av-plus" data-a="pick-avatar" aria-label="Загрузить аватар" title="Загрузить аватар">+</button>
+      <input type="file" id="avatar-file" accept="image/*" hidden>
+    </div>
+    <b style="font-size:20px; margin-top:4px;">${esc(S.userName)}</b>
+    <span class="mu" style="font-size:14px;">Группа ${esc(S.group)} · 1 курс · 🔥 Серия ${STREAK_DAYS} дн.</span>
+ </div>
+ <div class="cols">
+    <div class="card">
+        <div class="me-r"><span class="ico">@</span><div><b>Электронная почта</b><span class="mu">${esc(email)}</span></div></div>
+        
+        <div class="me-r me-home-row">
+            <div class="me-home-head">
+                <span class="ico">${ic('nav')}</span>
+                <div><b>Домашний адрес</b><span class="mu">Начните вводить адрес — подскажу варианты</span></div>
+            </div>
+            <div class="addr-box">
+                <input type="text" id="home-addr" value="${esc(S.customHome || '')}" placeholder="Например: Бескудниково, Электрозаводская, ВДНХ..." autocomplete="off">
+                ${matches.length ? `<div class="suggest-list" id="addr-suggest">${matches.map(m => `<button type="button" class="suggest-item" data-a="pick-home" data-v="${esc(m.label)}"><span>${esc(m.label)}</span><small>${esc(m.tag)}</small></button>`).join('')}</div>` : ''}
+            </div>
+            <button class="btn sm" data-a="save-home" style="width:100%;">Сохранить и применить в Навигации</button>
+        </div>
+
+        <div class="card" style="margin-top:14px; padding:16px; background:var(--s2); box-shadow:none;">
+            <b>Персонализация</b>
+            <div class="theme-presets">
+                ${THEMES.map(t => `<button type="button" class="theme-preset-btn ${currentTheme === t ? 'on' : ''}" data-a="set-theme" data-v="${t}">${themeLabels[t]}</button>`).join('')}
+            </div>
+            <span class="mu" style="font-size:12.5px;">Цвет акцента</span>
+            <div class="swatch-grid">
+                ${ACCENT_SWATCHES.map(hex => `<button type="button" class="swatch-circle ${currentAccent.toLowerCase() === hex.toLowerCase() ? 'on' : ''}" style="background:${hex}" data-a="set-accent" data-v="${hex}" aria-label="Акцент ${hex}"></button>`).join('')}
+            </div>
+            <div class="row" style="margin-top:12px;">
+                <span class="mu" style="font-size:12.5px;">Свой оттенок акцента</span>
+                <input type="color" value="${esc(currentAccent)}" data-a="set-accent-picker" style="width:42px; height:30px; padding:2px; border-radius:8px; cursor:pointer;">
+            </div>
+        </div>
+    </div>
+    <div class="stack">
+        <div class="card">
+            <div class="row">
+                <h2>Достижения</h2>
+                <button type="button" class="link" data-a="show-all-rewards">Показать все</button>
+            </div>
+            <div class="rewards-grid">
+                ${visibleRewards.map(r => `<div class="reward-tile" tabindex="0">
+                    <div class="reward-sq">${rewardSvg(r.kind)}</div>
+                    <span class="reward-title">${esc(r.title)}</span>
+                    <div class="reward-popover">${esc(r.tip)}</div>
+                </div>`).join('')}
+            </div>
+        </div>
+        <div class="card">
+            <h2 style="margin-bottom:14px">Роль в группе</h2>
+            <div class="dm" style="display:grid; gap:10px;">${headmanControl()}</div>
+        </div>
+        <button class="btn" style="background:var(--sf); color:var(--tx); box-shadow:none; border:1px solid var(--ln);" data-a="logout">Выйти из аккаунта</button>
+    </div>
+ </div>`;
+    }
+};
+
+function renderAllRewardsModal() {
+    const box = $('#nc');
+    const overlay = $('#notif-overlay');
+    if (!box || !overlay) return;
+    S.notifOpen = true;
+    S.allRewardsOpen = true;
+    overlay.hidden = false;
+
+    box.innerHTML = `
+      <div class="row">
+        <div><h2>Все достижения</h2></div>
+        <button type="button" class="ghost" data-a="close-notifs">✕</button>
+      </div>
+      <div class="modal-rewards-grid">
+        ${REWARDS.map(r => `<div class="reward-tile" tabindex="0">
+          <div class="reward-sq">${rewardSvg(r.kind)}</div>
+          <span class="reward-title">${esc(r.title)}</span>
+          <div class="reward-popover">${esc(r.tip)}</div>
+        </div>`).join('')}
+      </div>
+      <div class="row" style="gap:10px; margin-top:14px;">
+        <button type="button" class="btn sm" data-a="close-notifs" style="width:100%;">Закрыть</button>
+      </div>
+    `;
+}
+
+function renderNotifsModal() {
+    const box = $('#nc');
+    if (!box) return;
+    const ordered = S.notifs.slice().sort((a, b) => (b.kind === 'staff' ? 1 : 0) - (a.kind === 'staff' ? 1 : 0));
+
+    if (S.allRewardsOpen) {
+        renderAllRewardsModal();
+        return;
+    }
+
+    box.innerHTML = `
+      <div class="row">
+        <div>
+          <h2>Уведомления</h2>
+          <span class="mu" style="font-size:12px;">Сообщения старосты сверху, ниже — напоминания о работах</span>
+        </div>
+        <button type="button" class="ghost" data-a="close-notifs">✕</button>
+      </div>
+      <div class="notif-list">
+        ${ordered.map(n => `<div class="notif-item ${n.kind === 'lab' ? 'lab' : 'staff'} ${n.unread ? 'unread' : ''}">
+          <div class="notif-meta">
+            <em class="bd ${n.kind === 'lab' ? 'w' : 'ok'}">${n.kind === 'lab' ? 'Задание' : 'От старосты'}</em>
+            <span>${esc(n.time || '')}</span>
+          </div>
+          <b style="font-size:14px;">${esc(n.title)}</b>
+          <span class="mu" style="font-size:13px;">${esc(n.text)}</span>
+        </div>`).join('')}
+      </div>
+      <div class="row" style="gap:10px;">
+        <button type="button" class="ghost" data-a="read-notifs" style="flex:1;">Отметить прочитанным</button>
+        <button type="button" class="btn sm" data-a="close-notifs">Закрыть</button>
+      </div>
+    `;
+}
+
+function renderHeadmanModal() {
+    const box = $('#hc');
+    if (!box) return;
+    box.innerHTML = `
+      <div class="row">
+        <div>
+          <h2>Панель старосты · ${esc(S.group)}</h2>
+          <span class="mu" style="font-size:12px;">Объявление уйдёт в ленту группы и сохранится в базе</span>
+        </div>
+        <button type="button" class="ghost" data-a="close-headman">✕</button>
+      </div>
+      <div class="f">
+        <label>Тег объявления
+          <select id="hm-tag">
+            <option value="От старосты">От старосты</option>
+            <option value="Перенос пары">Перенос пары</option>
+            <option value="Зачёт / Экзамен">Зачёт / Экзамен</option>
+            <option value="Важно">Важно</option>
+          </select>
+        </label>
+        <label>Заголовок
+          <input id="hm-title" placeholder="Например: Перенос практики по программированию">
+        </label>
+        <label>Текст сообщения
+          <textarea id="hm-body" rows="3" placeholder="Укажите аудиторию, время или детали для группы..."></textarea>
+        </label>
+        <div class="err" id="hm-err"></div>
+      </div>
+      <div class="row" style="gap:10px;">
+        <button type="button" class="ghost" data-a="close-headman">Отмена</button>
+        <button type="button" class="btn sm" data-a="send-headman">Опубликовать объявление</button>
+      </div>
+    `;
+}
+
+function addEv() {
+    const t = $('#f-t')?.value.trim(), s = $('#f-s')?.value, e = $('#f-e')?.value, er = $('#f-err');
+    if (!er) return;
+    const m = MONTHS[S.monthIdx] || MONTHS[0];
+    const safeDay = Math.min(S.selectedDayNum, m.totalDays);
+    const wd = weekdayForDate(S.monthIdx, safeDay);
+    const wBucket = weekBucketForDate(S.monthIdx, safeDay);
+    const iso = formatDateIso(S.monthIdx, safeDay);
+
+    if (!t) { er.textContent = 'Введите название события.'; return; }
+    if (!s || !e || e <= s) { er.textContent = 'Время окончания должно быть позже начала.'; return; }
+    const c = S.ev.find(x => x.d === wd && x.w === wBucket && x.st !== 'x' && s < x.e && e > x.s);
+    if (c && !S.force) { S.force = 1; er.textContent = 'Пересекается с «' + c.t + '». Нажмите ещё раз, чтобы добавить.'; return; }
+    const n = E(wd, s, e, t, '', 'own', wBucket, iso);
+    n.rep = $('#f-r')?.value || '';
+    S.ev.push(n);
+    S.form = false;
+    S.force = 0;
+    saveLocalState();
+    persistSessionToServer();
+    render();
+    toast('Событие добавлено');
+}
+
+const byId = v => S.ev.find(x => x.id == v);
+
+function renderTourSlide(i) {
+    const step = TOUR[i];
+    $('#tc').innerHTML = `
+        <div class="tour-slide" key="${i}">
+            <div class="tour-content">
+                <div class="tour-top">
+                    <div class="tour-dots">${TOUR.map((_, idx) => `<i class="${idx === i ? 'on' : ''}"></i>`).join('')}</div>
+                    <button class="link" data-a="tour" data-v="${TOUR.length}">Пропустить</button>
+                </div>
+                <div class="tour-badge">${ic(step[3])}<span>Раздел «${esc(step[4])}» · Шаг ${i + 1} из ${TOUR.length}</span></div>
+                <h1>${esc(step[0])}</h1>
+                <p class="mu" style="margin-top:8px; font-size:15px;">${esc(step[1])}</p>
+                <div class="tour-actions">
+                    ${i > 0 ? `<button class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
+                    <button class="btn" data-a="tour" data-v="${i + 1}">${i + 1 < TOUR.length ? 'Далее' : 'Начать работу'}</button>
+                </div>
+            </div>
+            <div class="tour-illustration">
+                ${tourIllustration(i)}
+            </div>
+        </div>`;
+}
+
+function renderAuthCard() {
+    const c = $('#ac');
+    if (!c) return;
+
+    const tabsHtml = `
+      <div class="auth-tabs" role="tablist" aria-label="Способ входа">
+        <button type="button" class="auth-tab ${S.authMode === 'login' ? 'on' : ''}" data-a="auth-tab" data-v="login" role="tab" aria-selected="${S.authMode === 'login'}">Вход через ЛК</button>
+        <button type="button" class="auth-tab ${S.authMode === 'register' ? 'on' : ''}" data-a="auth-tab" data-v="register" role="tab" aria-selected="${S.authMode === 'register'}">Регистрация</button>
+      </div>
+    `;
+
+    if (S.authMode === 'login') {
+        c.innerHTML = `
+            <div class="auth-card-head">
+                <div class="logo auth-card-logo">${getLogoSvg()}</div>
+                <span class="auth-step-label">Личный кабинет</span>
+            </div>
+            <h2 class="auth-title">Добро пожаловать</h2>
+            <p class="auth-subtitle">Портал помогает не опоздать на пары, держать сроки сдачи и быстро строить дорогу до корпуса.</p>
+            ${tabsHtml}
+            <div class="auth-info-box">
+                <b>Как войти?</b>
+                <span>Откройте личный кабинет Московского Политеха, затем вернитесь сюда и выберите свою группу.</span>
+            </div>
+            <a class="btn" href="https://e.mospolytech.ru/#/home" target="_blank" rel="noopener">Открыть личный кабинет ↗</a>
+            <button type="button" class="auth-secondary" data-a="reg-start">Зарегистрироваться по группе</button>
+        `;
+        return;
+    }
+
+    if (S.regStep === 1) {
+        const { q, exactGroup, suggestions, hasInvalidInput, errorText } = getGroupSuggestionsState();
+
+        c.innerHTML = `
+            <div class="auth-card-head">
+                <div class="logo auth-card-logo">${getLogoSvg()}</div>
+                <span class="auth-step-label">Шаг 1 из 2</span>
+            </div>
+            <h2 class="auth-title">Найдите свою группу</h2>
+            <p class="auth-subtitle">Начните вводить номер — подскажем группы из базы Московского Политеха.</p>
+            ${tabsHtml}
+            <div class="f auth-form-block">
+                <label>Номер учебной группы
+                    <div class="addr-box">
+                        <input type="text" id="reg-group-input" class="${hasInvalidInput ? 'is-invalid' : ''}" value="${esc(S.groupSearch)}" placeholder="Например: 261-333" autocomplete="off" inputmode="text">
+                        ${suggestions.length ? `<div class="suggest-list auth-suggest-list">${suggestions.map(g => `
+                            <button type="button" class="suggest-item ${exactGroup === g ? 'on' : ''}" data-a="pick-reg-group" data-v="${esc(g)}">
+                                <span><b>${esc(g)}</b></span>
+                                <small>${exactGroup === g ? 'Точное совпадение' : 'Выбрать группу'}</small>
+                            </button>`).join('')}</div>` : ''}
+                    </div>
+                </label>
+                ${!q && !S.allGroups.length ? '<span class="auth-hint">Загружаем список групп...</span>' : ''}
+                <div class="err" id="reg-error">${esc(errorText)}</div>
+            </div>
+            <button class="btn" data-a="reg-check-group">Продолжить →</button>
+        `;
+        return;
+    }
+
+    const students = Array.isArray(S.groupStudents) ? S.groupStudents : [];
+
+    c.innerHTML = `
+        <div class="auth-card-head">
+            <div class="logo auth-card-logo">${getLogoSvg()}</div>
+            <span class="auth-step-label">Шаг 2 из 2</span>
+        </div>
+        <div class="row auth-group-row">
+            <button type="button" class="link" data-a="reg-back">← Группа ${esc(S.regGroup)}</button>
+            <span class="bd ok">Список найден</span>
+        </div>
+        <h2 class="auth-title">Кто вы в группе?</h2>
+        <p class="auth-subtitle">Выберите ФИО из списка — вручную вводить имя не нужно.</p>
+        <div class="student-list auth-student-list" role="listbox" aria-label="Студенты группы ${esc(S.regGroup)}">
+            ${students.length ? students.map((st, idx) => `
+                <button type="button" role="option" aria-selected="${S.selectedStudent === st}" class="student-pick ${S.selectedStudent === st ? 'on' : ''}" data-a="pick-student" data-v="${esc(st)}">
+                    <span class="student-index">${String(idx + 1).padStart(2, '0')}</span>
+                    <span>${esc(st)}</span>
+                    ${S.selectedStudent === st ? '<span class="student-check">✓</span>' : ''}
+                </button>
+            `).join('') : '<div class="auth-empty-list">Не удалось загрузить студентов. Вернитесь и проверьте группу.</div>'}
+        </div>
+        <div class="auth-choice-summary" aria-live="polite">
+            ${S.selectedStudent ? `Выбрано: <b>${esc(S.selectedStudent)}</b>` : 'Выберите себя, чтобы активировать расписание.'}
+        </div>
+        <button class="btn" data-a="reg-finish" ${S.selectedStudent ? '' : 'disabled'}>Открыть мой портал</button>
+        <p class="auth-microcopy">Аватар и домашний адрес можно добавить позже в профиле.</p>
+    `;
+}
+
+function auth() {
+    const authBox = $('#auth');
+    const appBox = $('#app');
+    const ac = $('#ac');
+    if (!authBox || !appBox || !ac) return;
+
+    syncLogos();
+
+    if (S.userName && S.group) {
+        authBox.hidden = true;
+        appBox.hidden = false;
+        render();
+        return;
+    }
+
+    if (!S.group) S.userName = '';
+    authBox.hidden = false;
+    appBox.hidden = true;
+    renderAuthCard();
+}
+
+function enterAppWithUser(fullName, groupCode) {
+    const name = String(fullName || '').trim();
+    const group = String(groupCode || '').trim();
+    if (!name || !group) {
+        S.regError = 'Сначала выберите группу и ФИО из списка.';
+        auth();
+        return;
+    }
+
+    S.userName = name;
+    S.group = group;
+    if (S.notifs[0]) S.notifs[0].title = `Староста группы ${S.group}`;
+    S.showWelcomeBadge = true;
+    saveLocalState();
+    persistSessionToServer();
+    auth();
+    const dateStr = formatDateIso(S.monthIdx, S.selectedDayNum);
+    loadSchedule(S.group, 'study', dateStr);
+    syncAutoRouteDuration();
+}
+
+function askQuestion(rawQ) {
+    const q = String(rawQ || '').trim();
+    if (!q) {
+        toast('Введите вопрос для помощника');
+        return;
+    }
+    const low = q.toLowerCase();
+    if (low.includes('дорог') || low.includes('маршрут') || low.includes('корпус') || low.includes('метро')) {
+        S.aiScenario = 'route';
+    } else if (low.includes('задан') || low.includes('лаб') || low.includes('срок') || low.includes('дедлайн')) {
+        S.aiScenario = 'tasks';
+    } else if (low.includes('аудитор') || low.includes('перенос') || low.includes('пар')) {
+        S.aiScenario = 'rooms';
+    } else {
+        S.aiScenario = 'wake';
+    }
+    render();
+    toast('Сводка обновлена');
+}
+
+const A = {
+    login() {
+        A['open-lk']();
+    },
+    'open-lk'() {
+        window.open('https://e.mospolytech.ru/#/home', '_blank', 'noopener,noreferrer');
+        toast('ЛК открыт в новой вкладке. После входа вернитесь и выберите группу.');
+    },
+    logout() {
+        S.userName = '';
+        S.group = '';
+        S.selectedStudent = '';
+        S.manualName = '';
+        S.groupStudents = [];
+        S.regStep = 1;
+        S.authMode = 'login';
+        S.regError = '';
+        S.groupSearch = '';
+        saveLocalState();
+        auth();
+    },
+    'reg-start'() {
+        S.authMode = 'register';
+        S.regStep = 1;
+        S.regError = '';
+        auth();
+    },
+    'auth-tab'(v) {
+        S.authMode = v === 'register' ? 'register' : 'login';
+        S.regStep = 1;
+        S.regError = '';
+        auth();
+    },
+    'pick-reg-group'(v) {
+        S.groupSearch = v;
+        S.regGroup = v;
+        S.regError = '';
+        updateGroupSuggestionsDom();
+        const input = $('#reg-group-input');
+        if (input) {
+            input.value = v;
+            input.focus();
+        }
+    },
+    async 'reg-check-group'() {
+        const input = document.getElementById('reg-group-input');
+        const errBox = document.getElementById('reg-error');
+        const rawGroup = input ? input.value.trim() : '';
+        const group = rawGroup.replace(/\s+/g, '').toUpperCase();
+
+        if (!group) {
+            S.regError = 'Введите номер учебной группы.';
+            renderAuthCard();
+            return;
+        }
+
+        S.regGroup = group;
+        S.groupSearch = group;
+        if (errBox) errBox.textContent = 'Проверяем группу и список студентов...';
+
+        try {
+            const res = await fetch(`/api/students?group=${encodeURIComponent(group)}`);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.exists === false) throw new Error(data.error || 'Такой группы нет в базе. Выберите вариант из списка.');
+
+            const students = Array.isArray(data.students) ? data.students.filter(Boolean) : [];
+            if (!students.length) throw new Error('Список студентов для группы пуст.');
+
+            S.groupStudents = students;
+            S.selectedStudent = '';
+            S.manualName = '';
+            S.regStep = 2;
+            S.regError = '';
+            auth();
+        } catch (error) {
+            S.regError = `Ошибка ввода: ${error.message || 'не удалось получить список студентов'}`;
+            renderAuthCard();
+        }
+    },
+    'pick-student'(name) {
+        if (!name) return;
+        S.selectedStudent = name;
+        S.manualName = '';
+        S.regError = '';
+        renderAuthCard();
+    },
+    'reg-back'() {
+        S.regStep = 1;
+        S.selectedStudent = '';
+        S.manualName = '';
+        S.regError = '';
+        renderAuthCard();
+    },
+    'reg-finish'() {
+        if (!S.selectedStudent || !S.regGroup) {
+            S.regError = 'Сначала выберите группу и ФИО из списка.';
+            renderAuthCard();
+            return;
+        }
+        enterAppWithUser(S.selectedStudent, S.regGroup);
+        toast(`Добро пожаловать, ${getFirstName(S.userName)}!`);
+    },
+
+    tab(v) {
+        if (S.tab !== v) {
+            S.tab = v;
+            render(true);
+            scrollTo(0, 0);
+            if (v === 'nav') setTimeout(initInteractiveMap, 50);
+        }
+    },
+    'pick-date'(v) {
+        S.selectedDayNum = +v;
+        render();
+        if (S.group || S.calMode === 'teacher') {
+            loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, S.selectedDayNum));
+        }
+    },
+    month(v) {
+        const n = S.monthIdx + (+v);
+        if (n >= 0 && n < MONTHS.length) {
+            S.monthIdx = n;
+            S.selectedDayNum = 1;
+            render();
+            if (S.group || S.calMode === 'teacher') {
+                loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, S.selectedDayNum));
+            }
+        }
+    },
+    'cal-mode'(v) {
+        S.calMode = v;
+        if (v === 'teacher' && !S.knownTeachers.length) {
+            fetchTeachersCatalog();
+        }
+        render();
+        if (S.group || v === 'teacher') {
+            loadSchedule(S.group, v, formatDateIso(S.monthIdx, S.selectedDayNum));
+        }
+    },
+    'pick-teacher-item'(v) {
+        S.selectedTeacher = v;
+        S.teacherInput = v;
+        S.showTeacherSuggest = false;
+        render();
+        loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, S.selectedDayNum), v);
+    },
+    'task-sort'(v) {
+        S.taskSort = v;
+        saveLocalState();
+        render();
+    },
+    'ai-scenario'(v) {
+        S.aiScenario = v;
+        saveLocalState();
+        render();
+    },
+    'graph-day'(v) {
+        S.activeGraphDay = +v;
+        render();
+    },
+    'open-headman'() {
+        S.headmanOpen = true;
+        $('#headman-overlay').hidden = false;
+        renderHeadmanModal();
+    },
+    'close-headman'() {
+        S.headmanOpen = false;
+        $('#headman-overlay').hidden = true;
+    },
+    'send-headman'() {
+        A.announce();
+    },
+
+    dorm(v, b) {
+        S.dormId = b.value;
+        saveLocalState();
+        render();
+        if (S.tab === 'nav') setTimeout(initInteractiveMap, 50);
+    },
+    campus(v, b) {
+        S.campusId = b.value;
+        saveLocalState();
+        render();
+        if (S.tab === 'nav') setTimeout(initInteractiveMap, 50);
+    },
+    'pick-route'(v) {
+        S.selectedRouteIdx = +v;
+        render();
+        if (S.tab === 'nav') {
+            setTimeout(initInteractiveMap, 50);
+        }
+    },
+    geo() {
+        try {
+            if (!navigator.geolocation) throw 0;
+            navigator.geolocation.getCurrentPosition(pos => {
+                S.dormId = 'geo';
+                S.geoMins = 35;
+                S.geoCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+                render();
+                if (S.tab === 'nav') setTimeout(initInteractiveMap, 50);
+                toast('Местоположение определено');
+            }, () => toast('Нет доступа к геолокации.'), { timeout: 4000 });
+        } catch (_) {
+            toast('Геолокация недоступна.');
+        }
+    },
+
+    'pick-home'(v) {
+        S.customHome = v;
+        S.addrQuery = v;
+        S.showSuggest = false;
+        saveLocalState();
+        persistSessionToServer();
+        render();
+    },
+    'save-home'() {
+        const input = document.getElementById('home-addr');
+        if (input) {
+            S.customHome = input.value.trim();
+            S.addrQuery = S.customHome;
+            S.showSuggest = false;
+            saveLocalState();
+            persistSessionToServer();
+            toast('Домашний адрес сохранён');
+            render();
+        }
+    },
+    'pick-avatar'() {
+        const inp = $('#avatar-file');
+        if (inp) inp.click();
+    },
+    theme() {
+        const r = document.documentElement;
+        const current = r.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
+        applyTheme(next);
+    },
+    off(v, b) {
+        S.off = b.checked;
+        render();
+    },
+    mod(v, b) {
+        S.role = b.checked ? 'm' : 's';
+        saveLocalState();
+        render();
+    },
+
+    'load-group'() {
+        const input = document.getElementById('group-input');
+        if (input) loadSchedule(input.value.trim());
+    },
+    add: addEv,
+    mv(v) {
+        const x = byId(v);
+        if (!x) return;
+        x.s = fmt(mins(x.s) + 60);
+        x.e = fmt(mins(x.e) + 60);
+        x.st = 'm';
+        saveLocalState();
+        render();
+        toast('Пара перенесена');
+    },
+    cx(v) {
+        const x = byId(v);
+        if (!x) return;
+        x.st = 'x';
+        saveLocalState();
+        render();
+        toast('Пара отменена');
+    },
+    fb(v) {
+        const a = String(v || '').split(':');
+        const k = S.tasks.find(t => t.id == a[0]);
+        if (!k) return;
+        const delta = a[1] === 'easier' ? -0.5 : a[1] === 'harder' ? 0.5 : 0;
+        k.d = Math.max(1, Math.min(5, Number((k.d + delta).toFixed(1))));
+        k.lastFeedback = a[1] || '';
+        k.n++;
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast('Оценка учтена');
+    },
+    ask(v) { askQuestion(v); },
+    send() { askQuestion($('#q')?.value); },
+    alarm(v) { toast('Будильник на ' + v + ' поставлен'); },
+    ask2() { toast('Вопрос отправлен старосте'); },
+    form() { S.form = !S.form; S.force = 0; render(); },
+
+    alerts() {
+        S.notifOpen = true;
+        S.allRewardsOpen = false;
+        $('#notif-overlay').hidden = false;
+        renderNotifsModal();
+    },
+    'close-notifs'() {
+        S.notifOpen = false;
+        S.allRewardsOpen = false;
+        $('#notif-overlay').hidden = true;
+    },
+    'read-notifs'() {
+        S.notifs.forEach(n => { n.unread = false; });
+        saveLocalState();
+        renderNotifsModal();
+        render();
+        toast('Все уведомления прочитаны');
+    },
+    'show-all-rewards'() {
+        renderAllRewardsModal();
+    },
+    'close-all-rewards'() {
+        S.allRewardsOpen = false;
+        S.notifOpen = false;
+        $('#notif-overlay').hidden = true;
+        render();
+    },
+    announce() {
+        const title = (document.getElementById('hm-title')?.value || document.getElementById('ann-title')?.value || '').trim();
+        const body = (document.getElementById('hm-body')?.value || document.getElementById('ann-body')?.value || '').trim();
+        const tag = document.getElementById('hm-tag')?.value || 'От старосты';
+        const errBox = document.getElementById('hm-err');
+        if (!title || !body) {
+            if (errBox) errBox.textContent = 'Заполните заголовок и текст сообщения.';
+            return toast('Заполните заголовок и текст');
+        }
+
+        fetch('/api/headman/announce', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                group_code: S.group,
+                author_name: S.userName,
+                title,
+                body,
+                tag
+            })
+        })
+            .then(res => res.json())
+            .then(() => {
+                S.notifs.unshift({
+                    id: Date.now(),
+                    kind: 'staff',
+                    title: `${tag}: ${title}`,
+                    text: body,
+                    time: 'Только что',
+                    unread: true
+                });
+                saveLocalState();
+                toast('Объявление опубликовано');
+                A['close-headman']();
+                render();
+            })
+            .catch(() => {
+                S.notifs.unshift({
+                    id: Date.now(),
+                    kind: 'staff',
+                    title: `${tag}: ${title}`,
+                    text: body,
+                    time: 'Локально',
+                    unread: true
+                });
+                saveLocalState();
+                toast('Сохранено локально');
+                A['close-headman']();
+                render();
+            });
+    },
+    'set-theme'(v) {
+        if (!THEMES.includes(v)) return;
+        applyTheme(v);
+        if (S.tab === 'me') render();
+        toast(`Тема: ${v}`);
+    },
+    'set-accent'(v) {
+        if (!v) return;
+        applyAccent(v);
+        if (S.tab === 'me') render();
+        toast('Цвет акцента обновлён');
+    }
+};
+
+document.addEventListener('click', e => {
+    if (e.target.id === 'notif-overlay') {
+        S.notifOpen = false;
+        S.allRewardsOpen = false;
+        $('#notif-overlay').hidden = true;
+        return;
+    }
+    if (e.target.id === 'headman-overlay') {
+        S.headmanOpen = false;
+        $('#headman-overlay').hidden = true;
+        return;
+    }
+    const b = e.target.closest('[data-a]');
+    if (!b || b.tagName === 'SELECT' || b.type === 'checkbox') {
+        if (!e.target.closest('.addr-box')) {
+            if (S.showSuggest) {
+                S.showSuggest = false;
+                $('#addr-suggest')?.remove();
+            }
+            if (S.showTeacherSuggest) {
+                S.showTeacherSuggest = false;
+                $('#teacher-suggest')?.remove();
+            }
+        }
+        return;
+    }
+    const f = A[b.dataset.a];
+    if (f) f(b.dataset.v, b);
+});
+
+document.addEventListener('input', e => {
+    if (e.target.dataset?.a === 'set-accent-picker') {
+        applyAccent(e.target.value);
+        try { localStorage.setItem('campustime_accent', e.target.value); } catch (_) { }
+        return;
+    }
+    if (e.target.id === 'reg-group-input') {
+        S.groupSearch = e.target.value;
+        S.regError = '';
+        updateGroupSuggestionsDom();
+        clearTimeout(groupCatalogTimer);
+        groupCatalogTimer = setTimeout(async () => {
+            await fetchGroupsCatalog(S.groupSearch.trim());
+            const latest = $('#reg-group-input');
+            if (latest && document.activeElement === latest) {
+                updateGroupSuggestionsDom();
+            }
+        }, 160);
+    } else if (e.target.id === 'home-addr') {
+        S.addrQuery = e.target.value;
+        S.customHome = e.target.value;
+        S.showSuggest = true;
+        render();
+        const freshInput = $('#home-addr');
+        if (freshInput) {
+            freshInput.focus();
+            const len = freshInput.value.length;
+            freshInput.setSelectionRange(len, len);
+        }
+    } else if (e.target.id === 'teacher-input') {
+        S.teacherInput = e.target.value;
+        S.selectedTeacher = e.target.value;
+        S.showTeacherSuggest = true;
+        fetchTeachersCatalog(S.teacherInput);
+        render();
+        const freshTeacher = $('#teacher-input');
+        if (freshTeacher) {
+            freshTeacher.focus();
+            const len = freshTeacher.value.length;
+            freshTeacher.setSelectionRange(len, len);
+        }
+    }
+});
+
+document.addEventListener('focusin', e => {
+    if (e.target.id === 'home-addr' && !S.showSuggest) {
+        S.showSuggest = true;
+        render();
+        $('#home-addr')?.focus();
+    } else if (e.target.id === 'teacher-input' && !S.showTeacherSuggest) {
+        S.showTeacherSuggest = true;
+        if (!S.knownTeachers.length) fetchTeachersCatalog();
+        render();
+        $('#teacher-input')?.focus();
+    }
+});
+
+document.addEventListener('change', e => {
+    if ((e.target.id === 'avatar-file' || e.target.id === 'reg-avatar-file') && e.target.files && e.target.files[0]) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            S.avatarUrl = ev.target.result;
+            saveLocalState();
+            persistSessionToServer();
+            if (!$('#auth').hidden) renderAuthCard();
+            else render();
+            toast('Фото профиля загружено');
+        };
+        reader.readAsDataURL(e.target.files[0]);
+        return;
+    }
+    const b = e.target.closest('[data-a]');
+    if (b && (b.tagName === 'SELECT' || b.type === 'checkbox')) {
+        const f = A[b.dataset.a];
+        if (f) f(b.dataset.v, b);
+    }
+});
+
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+        if (S.notifOpen) {
+            S.notifOpen = false;
+            S.allRewardsOpen = false;
+            $('#notif-overlay').hidden = true;
+        }
+        if (S.headmanOpen) {
+            S.headmanOpen = false;
+            $('#headman-overlay').hidden = true;
+        }
+    }
+    if (e.key === 'Enter' && e.target.id === 'reg-group-input') {
+        A['reg-check-group']();
+    }
+});
+
+let leafletMapInstance = null;
+let routingControl = null;
+
+function initInteractiveMap() {
+    const container = document.getElementById('live-map');
+    if (!container || typeof L === 'undefined') return;
+
+    if (leafletMapInstance) {
+        leafletMapInstance.remove();
+        leafletMapInstance = null;
+    }
+
+    const orig = getOriginCoords();
+    const camp = getCampus();
+
+    leafletMapInstance = L.map('live-map').setView([(orig.lat + camp.lat) / 2, (orig.lon + camp.lon) / 2], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap'
+    }).addTo(leafletMapInstance);
+
+    const startIcon = L.divIcon({ className: 'ct-pin start', html: 'А', iconSize: [30, 30] });
+    const endIcon = L.divIcon({ className: 'ct-pin end', html: 'Б', iconSize: [30, 30] });
+
+    L.marker([orig.lat, orig.lon], { icon: startIcon }).addTo(leafletMapInstance);
+    L.marker([camp.lat, camp.lon], { icon: endIcon }).addTo(leafletMapInstance);
+
+    if (!L.Routing) return;
+
+    routingControl = L.Routing.control({
+        waypoints: [
+            L.latLng(orig.lat, orig.lon),
+            L.latLng(camp.lat, camp.lon)
+        ],
+        router: L.Routing.osrmv1({
+            serviceUrl: 'https://router.project-osrm.org/route/v1',
+            profile: 'foot'
+        }),
+        lineOptions: {
+            styles: [{ color: '#2C5BBA', weight: 5, opacity: 0.8 }]
+        },
+        show: false,
+        addWaypoints: false,
+        routeWhileDragging: false,
+        fitSelectedRoutes: true
+    }).addTo(leafletMapInstance);
+
+    routingControl.on('routesfound', function (e) {
+        const route = e.routes[0];
+        const totalTimeSec = route.summary.totalTime;
+        const totalTimeMin = Math.floor(totalTimeSec / 60);
+
+        const badge = document.getElementById('route-time-badge');
+        if (badge) badge.textContent = `В пути: ${totalTimeMin} мин`;
+
+        const totalText = document.getElementById('total-time-text');
+        if (totalText) totalText.textContent = `${totalTimeMin + SAFETY_BUFFER} мин`;
+
+        const w = wakeInfo();
+        const wakeText = document.getElementById('nav-wake-text');
+        if (w && wakeText) {
+            const rawDep = mins(w.p.s) - (totalTimeMin + SAFETY_BUFFER) - 10;
+            const dep = floor5(rawDep);
+            const up = floor5(dep - 40);
+            wakeText.innerHTML = `подъём в <b>${fmt(up)}</b>, выход в <b>${fmt(dep)}</b>`;
+        }
+    });
+}
+
+function render(isTabChange = false) {
+    try {
+        syncLogos();
+        syncThemeButtons();
+        $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
+
+        const profBtn = $('#top-profile-btn');
+        if (profBtn) profBtn.classList.toggle('active-profile', S.tab === 'me');
+
+        const dot = $('#notif-dot');
+        if (dot) dot.hidden = !S.notifs.some(n => n.unread);
+
+        const view = $('#view');
+        view.innerHTML = V[S.tab]();
+
+        if (isTabChange) {
+            view.classList.remove('animate-tab');
+            void view.offsetWidth;
+            view.classList.add('animate-tab');
+        }
+
+        document.querySelectorAll('.dm').forEach(d => { d.innerHTML = headmanControl(); });
+        document.querySelectorAll('.mod2').forEach(c => { c.checked = S.role === 'm'; });
+        $('#bn').hidden = !S.off;
+    } catch (e) {
+        console.error('Ошибка рендера:', e);
+        $('#view').innerHTML = `<div class="card"><h2>Что-то пошло не так :(</h2><p class="mu">Попробуйте обновить страницу.</p><pre style="font-size:10px; color:red; margin-top:10px;">${esc(e.message)}\n${esc(e.stack || '')}</pre></div>`;
+    }
+}
+
+function ctNormGroupCode(g) {
+    return String(g || '').trim().replace(/\s+/g, '').toUpperCase();
+}
+
+function ctGetRoster(group) {
+    const g = ctNormGroupCode(group);
+    if (!g) return [];
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw ? JSON.parse(raw) : {};
+        return Array.isArray(map[g]) ? map[g] : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function ctSaveToRoster(group, fullName) {
+    const g = ctNormGroupCode(group);
+    const name = String(fullName || '').trim();
+    if (!g || !name) return;
+    try {
+        const raw = localStorage.getItem('campustime_roster_v1');
+        const map = raw && typeof JSON.parse(raw) === 'object' ? JSON.parse(raw) : {};
+        const list = Array.isArray(map[g]) ? map[g] : [];
+        if (!list.some(x => String(x).toLowerCase() === name.toLowerCase())) {
+            list.push(name);
+            map[g] = list;
+            localStorage.setItem('campustime_roster_v1', JSON.stringify(map));
+        }
+    } catch (_) { }
+}
+
+const ctBaseRenderAuthCard = renderAuthCard;
+renderAuthCard = function () {
+    if (S.authMode === 'register' && S.regStep === 2) {
+        const c = $('#ac');
+        if (!c) return;
+        const students = Array.isArray(S.groupStudents) ? S.groupStudents : [];
+        const activeName = S.selectedStudent || S.manualName || '';
+
+        c.innerHTML = `
+            <div class="auth-card-head">
+                <div class="logo auth-card-logo">${getLogoSvg()}</div>
+                <span class="auth-step-label">Шаг 2 из 2</span>
+            </div>
+            <div class="row auth-group-row">
+                <button type="button" class="link" data-a="reg-back">← Группа ${esc(S.regGroup)}</button>
+                <span class="bd ok">${students.length ? `В группе: ${students.length}` : 'Новая группа'}</span>
+            </div>
+            <h2 class="auth-title">Кто вы в группе ${esc(S.regGroup)}?</h2>
+            <p class="auth-subtitle">Выберите себя из списка группы или введите своё имя.</p>
+            <div class="f auth-form-block">
+                <label>Ваше имя или ФИО
+                    <input type="text" id="reg-manual-name" value="${esc(activeName)}" placeholder="Например: Иван Иванов" autocomplete="name">
+                </label>
+            </div>
+            ${students.length ? `
+                <div class="student-list auth-student-list" role="listbox" aria-label="Участники группы ${esc(S.regGroup)}">
+                    ${students.map((st, idx) => `
+                        <button type="button" role="option" aria-selected="${S.selectedStudent === st}" class="student-pick ${S.selectedStudent === st ? 'on' : ''}" data-a="pick-student" data-v="${esc(st)}">
+                            <span class="student-index">${String(idx + 1).padStart(2, '0')}</span>
+                            <span>${esc(st)}</span>
+                            ${S.selectedStudent === st ? '<span class="student-check">✓</span>' : ''}
+                        </button>
+                    `).join('')}
+                </div>
+            ` : '<div class="auth-empty-list">Автоматический список группы сейчас недоступен — просто введите своё имя выше.</div>'}
+            <div class="err" id="reg-error">${esc(S.regError)}</div>
+            <button class="btn" data-a="reg-finish">Войти в портал</button>
+        `;
+        return;
+    }
+    ctBaseRenderAuthCard();
+};
+
+A['reg-check-group'] = async function () {
+    const input = document.getElementById('reg-group-input');
+    const group = ctNormGroupCode(input ? input.value : S.groupSearch);
+    if (!group) {
+        S.regError = 'Введите номер учебной группы.';
+        renderAuthCard();
+        return;
+    }
+    S.regGroup = group;
+    S.groupSearch = group;
+    const result = await fetchStudentsForGroup(group);
+    if (result.exists === false) {
+        S.regGroup = '';
+        S.regError = `Группы «${group}» нет в базе Московского Политеха — проверьте номер.`;
+        renderAuthCard();
+        return;
+    }
+    S.groupStudents = result.students;
+    S.selectedStudent = '';
+    S.manualName = '';
+    S.regStep = 2;
+    S.regError = '';
+    auth();
+};
+
+A['pick-student'] = function (name) {
+    if (!name) return;
+    S.selectedStudent = name;
+    S.manualName = name;
+    S.regError = '';
+    renderAuthCard();
+};
+
+A['reg-back'] = function () {
+    S.regStep = 1;
+    S.selectedStudent = '';
+    S.manualName = '';
+    S.regError = '';
+    renderAuthCard();
+};
+
+A['reg-finish'] = function () {
+    const manualEl = document.getElementById('reg-manual-name');
+    const finalName = (manualEl ? manualEl.value.trim() : '') || S.selectedStudent || S.manualName;
+    if (!finalName || !S.regGroup) {
+        S.regError = 'Введите ваше имя и укажите группу.';
+        renderAuthCard();
+        return;
+    }
+    ctSaveToRoster(S.regGroup, finalName);
+    enterAppWithUser(finalName, S.regGroup);
+    toast(`Добро пожаловать, ${getFirstName(S.userName)}!`);
+};
+
+document.addEventListener('input', e => {
+    if (e.target && e.target.id === 'reg-manual-name') {
+        S.manualName = e.target.value;
+        S.selectedStudent = '';
+        S.regError = '';
+    }
+});
+
+(function init() {
+    try {
+        const savedTheme = localStorage.getItem('campustime_theme');
+        applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'dark');
+
+        const savedAccent = localStorage.getItem('campustime_accent');
+        if (savedAccent) applyAccent(savedAccent);
+    } catch (_) {
+        applyTheme('dark');
+    }
+
+    loadLocalState();
+
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => { });
+    }
+
+    fetchGroupsCatalog();
+    fetchTeachersCatalog();
+    auth();
+})();

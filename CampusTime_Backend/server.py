@@ -1,0 +1,854 @@
+# -*- coding: utf-8 -*-
+import json
+import os
+import re
+import sqlite3
+import urllib.request
+from datetime import datetime, timedelta
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+
+try:
+    from mospolytech_api.api import API
+    from mospolytech_api.schedule import Schedule
+except (
+    Exception
+):  # Пакет может отсутствовать в окружении; локальные запасные данные всё равно работают.
+    API = None
+    Schedule = None
+
+app = Flask(__name__, static_folder=".", static_url_path="")
+CORS(app)
+
+api = API() if API else None
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "campustime.db")
+
+_CACHE = {
+    "groups": None,
+    "teachers": None,
+    "students": {},
+}
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with get_db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                group_code TEXT NOT NULL,
+                avatar_url TEXT DEFAULT '',
+                home_address TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_state (
+                user_id INTEGER PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+            """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS group_announcements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_code TEXT NOT NULL,
+                author_name TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                tag TEXT DEFAULT 'От старосты',
+                created_at TEXT NOT NULL
+            )
+            """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS schedule_overrides (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_code TEXT NOT NULL,
+                day_index INTEGER NOT NULL,
+                subject_title TEXT NOT NULL,
+                action TEXT NOT NULL,
+                new_start TEXT DEFAULT '',
+                new_end TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """)
+        conn.commit()
+
+
+init_db()
+
+
+@app.after_request
+def add_utf8_charset(response):
+    if response.mimetype in (
+        "text/html",
+        "text/css",
+        "application/javascript",
+        "application/manifest+json",
+        "image/svg+xml",
+    ) or response.mimetype.startswith("text/"):
+        response.headers["Content-Type"] = f"{response.mimetype}; charset=utf-8"
+    return response
+
+
+@app.route("/")
+def index():
+    return app.send_static_file("index.html")
+
+
+def shorten_fio(full_name: str) -> str:
+    if not full_name:
+        return ""
+    parts = [p.strip() for p in re.split(r"\s+", full_name.strip()) if p.strip()]
+    if len(parts) < 2:
+        return full_name.strip()
+    if "." in parts[1]:
+        return " ".join(parts)
+    surname = parts[0]
+    initials = "".join(f"{p[0].upper()}." for p in parts[1:3] if p)
+    return f"{surname} {initials}".strip()
+
+
+def _parse_date(date_str):
+    if not date_str:
+        return datetime.now().date()
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(date_str.strip(), fmt).date()
+        except ValueError:
+            continue
+    return datetime.now().date()
+
+
+def _fetch_all_groups():
+    if _CACHE["groups"] is not None:
+        return _CACHE["groups"]
+
+    groups = set()
+    for method_name in ("get_groups", "groups", "get_all_groups"):
+        fn = getattr(api, method_name, None)
+        if callable(fn):
+            try:
+                res = fn()
+                if isinstance(res, dict):
+                    for k, v in res.items():
+                        if isinstance(k, str) and re.search(r"\d{3}-\d{3}", k):
+                            groups.add(k.strip())
+                        if isinstance(v, str) and re.search(r"\d{3}-\d{3}", v):
+                            groups.add(v.strip())
+                        elif isinstance(v, dict) and v.get("title"):
+                            groups.add(str(v["title"]).strip())
+                elif isinstance(res, list):
+                    for item in res:
+                        if isinstance(item, str):
+                            groups.add(item.strip())
+                        elif isinstance(item, dict):
+                            name = (
+                                item.get("title")
+                                or item.get("name")
+                                or item.get("group")
+                            )
+                            if name:
+                                groups.add(str(name).strip())
+            except Exception:
+                pass
+
+    if not groups:
+        try:
+            req = urllib.request.Request(
+                "https://rasp.dmami.ru/groups-list.json",
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://rasp.dmami.ru/",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                raw_groups = data.get("groups") if isinstance(data, dict) else data
+                if isinstance(raw_groups, list):
+                    for g in raw_groups:
+                        if g:
+                            groups.add(str(g).strip())
+                elif isinstance(raw_groups, dict):
+                    for k in raw_groups.keys():
+                        groups.add(str(k).strip())
+        except Exception:
+            pass
+
+    if not groups:
+        groups.update(
+            [
+                "261-331",
+                "261-332",
+                "261-333",
+                "261-334",
+                "261-335",
+                "261-321",
+                "261-322",
+                "261-311",
+                "261-312",
+                "251-331",
+                "251-332",
+                "251-333",
+                "241-331",
+                "241-332",
+                "231-331",
+            ]
+        )
+
+    _CACHE["groups"] = sorted(groups)
+    return _CACHE["groups"]
+
+
+def _fetch_all_teachers():
+    if _CACHE["teachers"] is not None:
+        return _CACHE["teachers"]
+
+    teachers = {}
+    for method_name in ("get_teachers", "teachers", "get_all_teachers", "get_staff"):
+        fn = getattr(api, method_name, None)
+        if callable(fn):
+            try:
+                res = fn()
+                if isinstance(res, list):
+                    for item in res:
+                        if isinstance(item, str) and item.strip():
+                            full = item.strip()
+                            teachers[full] = shorten_fio(full)
+                        elif isinstance(item, dict):
+                            full = (
+                                item.get("name")
+                                or item.get("fio")
+                                or item.get("title")
+                                or ""
+                            ).strip()
+                            if full:
+                                teachers[full] = shorten_fio(full)
+                elif isinstance(res, dict):
+                    for k, v in res.items():
+                        full = (
+                            v.get("name") if isinstance(v, dict) else str(v or k)
+                        ).strip()
+                        if full:
+                            teachers[full] = shorten_fio(full)
+            except Exception:
+                pass
+
+    if not teachers:
+        try:
+            req = urllib.request.Request(
+                "https://rasp.dmami.ru/teachers-list.json",
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://rasp.dmami.ru/",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                raw_t = data.get("teachers") if isinstance(data, dict) else data
+                if isinstance(raw_t, list):
+                    for t in raw_t:
+                        full = (
+                            t.get("name") if isinstance(t, dict) else str(t)
+                        ).strip()
+                        if full:
+                            teachers[full] = shorten_fio(full)
+                elif isinstance(raw_t, dict):
+                    for _, v in raw_t.items():
+                        full = (
+                            v.get("name") if isinstance(v, dict) else str(v)
+                        ).strip()
+                        if full:
+                            teachers[full] = shorten_fio(full)
+        except Exception:
+            pass
+
+    if not teachers:
+        defaults = [
+            "Иванов Алексей Сергеевич",
+            "Смирнова Елена Викторовна",
+            "Соколов Дмитрий Игоревич",
+            "Кузнецова Ольга Николаевна",
+            "Морозов Андрей Павлович",
+            "Волкова Наталья Александровна",
+            "Лебедев Сергей Владимирович",
+            "Новикова Татьяна Дмитриевна",
+            "Козлов Михаил Юрьевич",
+            "Петрова Анна Олеговна",
+        ]
+        for full in defaults:
+            teachers[full] = shorten_fio(full)
+
+    result = [
+        {"full": k, "short": v} for k, v in sorted(teachers.items(), key=lambda x: x[1])
+    ]
+    _CACHE["teachers"] = result
+    return result
+
+
+def _fetch_group_students(group: str):
+    if group in _CACHE["students"]:
+        return _CACHE["students"][group]
+
+    students = []
+    if api is not None:
+        try:
+            # get_students принимает СПИСОК групп и возвращает dict {group: [...]}
+            data = api.get_students([group])
+            batch = data.get(group) if isinstance(data, dict) else None
+            if isinstance(batch, list):
+                for item in batch:
+                    if isinstance(item, dict):
+                        name = (
+                            item.get("student")
+                            or item.get("fio")
+                            or item.get("name")
+                            or ""
+                        ).strip()
+                    else:
+                        name = str(item).strip()
+                    if name:
+                        students.append(name)
+        except Exception as e:
+            print(f"!!! ОШИБКА API студентов [{group}]: {e}")
+
+    students = sorted(set(students))
+    if students:
+        _CACHE["students"][group] = students
+    return students
+
+
+@app.route("/api/groups")
+def get_groups():
+    q = request.args.get("q", "").strip().lower()
+    groups = _fetch_all_groups()
+    filtered = [g for g in groups if q in g.lower()] if q else groups
+    return jsonify({"groups": filtered[:40], "total": len(groups)})
+
+
+@app.route("/api/students")
+def get_students():
+    group = request.args.get("group", "").strip()
+    if not group:
+        return jsonify({"error": "Group is required"}), 400
+    all_groups = _fetch_all_groups()
+    if group not in all_groups:
+        return jsonify(
+            {
+                "error": "Группа не найдена в базе Московского Политеха",
+                "exists": False,
+            }
+        )
+    students = _fetch_group_students(group)
+    return jsonify({"group": group, "exists": True, "students": students})
+
+
+@app.route("/api/teachers")
+def get_teachers():
+    q = request.args.get("q", "").strip().lower()
+    teachers = _fetch_all_teachers()
+    if q:
+        teachers = [
+            t for t in teachers if q in t["full"].lower() or q in t["short"].lower()
+        ]
+    return jsonify({"teachers": teachers[:50]})
+
+
+@app.route("/api/session", methods=["GET", "POST"])
+def session_endpoint():
+    now_iso = datetime.utcnow().isoformat()
+    if request.method == "GET":
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT * FROM users ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if not row:
+                return jsonify({"user": None, "state": None, "announcements": []})
+            st_row = conn.execute(
+                "SELECT state_json FROM user_state WHERE user_id = ?", (row["id"],)
+            ).fetchone()
+            anns = conn.execute(
+                "SELECT * FROM group_announcements WHERE group_code = ? ORDER BY id DESC LIMIT 20",
+                (row["group_code"],),
+            ).fetchall()
+            return jsonify(
+                {
+                    "user": dict(row),
+                    "state": json.loads(st_row["state_json"]) if st_row else None,
+                    "announcements": [dict(a) for a in anns],
+                }
+            )
+
+    payload = request.get_json(silent=True) or {}
+    full_name = (payload.get("full_name") or "").strip()
+    group_code = (payload.get("group_code") or "").strip()
+    avatar_url = payload.get("avatar_url") or ""
+    home_address = payload.get("home_address") or ""
+    state_obj = payload.get("state")
+
+    if not full_name or not group_code:
+        return jsonify({"error": "full_name and group_code are required"}), 400
+
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT id FROM users WHERE full_name = ? AND group_code = ?",
+            (full_name, group_code),
+        ).fetchone()
+        if existing:
+            user_id = existing["id"]
+            conn.execute(
+                """
+                UPDATE users
+                SET avatar_url = COALESCE(NULLIF(?, ''), avatar_url),
+                    home_address = COALESCE(NULLIF(?, ''), home_address),
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (avatar_url, home_address, now_iso, user_id),
+            )
+        else:
+            cur = conn.execute(
+                """
+                INSERT INTO users (full_name, group_code, avatar_url, home_address, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (full_name, group_code, avatar_url, home_address, now_iso),
+            )
+            user_id = cur.lastrowid
+
+        if state_obj is not None:
+            conn.execute(
+                """
+                INSERT INTO user_state (user_id, state_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    state_json = excluded.state_json,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, json.dumps(state_obj, ensure_ascii=False), now_iso),
+            )
+
+        conn.commit()
+        user_row = conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        anns = conn.execute(
+            "SELECT * FROM group_announcements WHERE group_code = ? ORDER BY id DESC LIMIT 20",
+            (group_code,),
+        ).fetchall()
+        return jsonify(
+            {
+                "ok": True,
+                "user": dict(user_row),
+                "announcements": [dict(a) for a in anns],
+            }
+        )
+
+
+@app.route("/api/headman/announce", methods=["POST"])
+def headman_announce():
+    payload = request.get_json(silent=True) or {}
+    group_code = (payload.get("group_code") or "").strip()
+    author_name = (payload.get("author_name") or "Староста").strip()
+    title = (payload.get("title") or "").strip()
+    body = (payload.get("body") or "").strip()
+    tag = (payload.get("tag") or "От старосты").strip()
+    now_iso = datetime.utcnow().strftime("%d.%m %H:%M")
+
+    if not group_code or not title or not body:
+        return jsonify({"error": "Заполните заголовок и текст объявления"}), 400
+
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO group_announcements (group_code, author_name, title, body, tag, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (group_code, author_name, title, body, tag, now_iso),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM group_announcements WHERE id = ?", (cur.lastrowid,)
+        ).fetchone()
+        return jsonify({"ok": True, "announcement": dict(row)}), 201
+
+
+def _teacher_name(value) -> str:
+    if isinstance(value, dict):
+        return (value.get("name") or "").strip()
+    return str(value or "").strip()
+
+
+def _extract_teachers_from_schedule(raw_schedule):
+    teachers = {}
+    for day_list in raw_schedule.get("grid", []):
+        for slot in day_list:
+            for subj in slot:
+                for t in subj.get("teachers") or []:
+                    full = _teacher_name(t)
+                    if full:
+                        teachers[full] = shorten_fio(full)
+    return [
+        {"full": k, "short": v} for k, v in sorted(teachers.items(), key=lambda x: x[1])
+    ]
+
+
+def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
+    date_dot = target_date.strftime("%d.%m.%Y")
+    day_data = sch.get_day(date_dot)
+    slots = []
+    seen = set()
+    t_query = (teacher_filter or "").strip().lower()
+
+    for lesson_item in day_data.get("day", []):
+        subject = lesson_item.get("subject")
+        if not subject:
+            continue
+        raw_t_names = [
+            name for name in (_teacher_name(t) for t in (subject.get("teachers") or []))
+            if name
+        ]
+        short_t_names = [shorten_fio(n) for n in raw_t_names]
+
+        if t_query and not any(
+            t_query in full.lower() or t_query in short.lower()
+            for full, short in zip(raw_t_names, short_t_names)
+        ):
+            continue
+
+        title = subject.get("title", "Без названия")
+        lesson_type = subject.get("type", "")
+        rooms = subject.get("rooms", [])
+        groups_list = subject.get("groups") or lesson_item.get("groups") or []
+        time_arr = lesson_item.get("time", ["", ""])
+        time_str = f"{time_arr[0]}-{time_arr[1]}" if len(time_arr) == 2 else ""
+
+        teacher_label = f" · {', '.join(short_t_names)}" if short_t_names else ""
+        groups_label = (
+            f" ({', '.join(str(g) for g in groups_list)})"
+            if groups_list and teacher_filter
+            else ""
+        )
+        key = (title, time_str, lesson_type, teacher_label, groups_label)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        slots.append(
+            {
+                "subject": f"{title}{teacher_label}{groups_label}",
+                "type": lesson_type,
+                "time": time_str,
+                "audience": rooms,
+                "teachers": short_t_names,
+            }
+        )
+    return slots
+
+
+def _build_range_days(raw_schedule, mode, start_date, teacher_filter=""):
+    sch = Schedule(raw_schedule)
+    dates_bounds = raw_schedule.get("dates") or []
+    sched_teachers = _extract_teachers_from_schedule(raw_schedule)
+
+    end_date = start_date + timedelta(days=90)
+    if len(dates_bounds) == 2:
+        try:
+            parsed_end = datetime.strptime(dates_bounds[1], "%d.%m.%Y").date()
+            if parsed_end > start_date:
+                end_date = parsed_end
+        except ValueError:
+            pass
+
+    max_horizon = start_date + timedelta(days=180)
+    if end_date > max_horizon:
+        end_date = max_horizon
+
+    days_map = {}
+    cursor = start_date
+    while cursor <= end_date:
+        iso_key = cursor.isoformat()
+        lessons = _extract_lessons_for_date(sch, cursor, teacher_filter=teacher_filter)
+        if lessons:
+            days_map[iso_key] = lessons
+        cursor += timedelta(days=1)
+
+    grid = [[] for _ in range(7)]
+    for idx in range(7):
+        d = start_date + timedelta(days=idx)
+        for item in days_map.get(d.isoformat(), []):
+            grid[idx].append([item])
+
+    return {
+        "group": raw_schedule.get("group", ""),
+        "mode": mode,
+        "is_session": mode == "session",
+        "teachers": sched_teachers,
+        "from": start_date.isoformat(),
+        "to": end_date.isoformat(),
+        "days": days_map,
+        "grid": grid,
+    }
+
+
+def _fetch_teacher_global_schedule(teacher_query: str):
+    for method_name in (
+        "get_teacher_schedule",
+        "get_schedule_by_teacher",
+        "teacher_schedule",
+    ):
+        fn = getattr(api, method_name, None)
+        if callable(fn):
+            try:
+                return fn(teacher_query)
+            except Exception:
+                pass
+    try:
+        return api.get_schedule(teacher=teacher_query)
+    except Exception:
+        return None
+
+
+def _fallback_payload(group, mode, start_date, teacher_filter=""):
+    end_date = start_date + timedelta(days=60)
+    days_map = {}
+    sample_teachers = ["Иванов А.С.", "Смирнова Е.В.", "Соколов Д.И."]
+    cursor = start_date
+    while cursor <= end_date:
+        wd = cursor.weekday()
+        iso_key = cursor.isoformat()
+        if mode == "session":
+            if wd == 1:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Экзамен · Математический анализ · {sample_teachers[0]}",
+                        "type": "Exam",
+                        "time": "10:00-12:00",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    }
+                ]
+            elif wd == 4:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Зачёт · Программирование · {sample_teachers[1]}",
+                        "type": "Test",
+                        "time": "11:00-12:30",
+                        "audience": ["412"],
+                        "teachers": [sample_teachers[1]],
+                    }
+                ]
+        elif mode == "teacher":
+            chosen_teacher = (
+                shorten_fio(teacher_filter) if teacher_filter else sample_teachers[0]
+            )
+            if wd == 0:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ (Лекция) · {chosen_teacher} · гр. 261-331, 261-332",
+                        "type": "Lecture",
+                        "time": "09:00-10:30",
+                        "audience": ["А-201"],
+                        "teachers": [chosen_teacher],
+                    },
+                    {
+                        "subject": f"Математический анализ (Практика) · {chosen_teacher} · гр. 261-333",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["305"],
+                        "teachers": [chosen_teacher],
+                    },
+                ]
+            elif wd == 2:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Высшая математика · {chosen_teacher} · гр. 251-321",
+                        "type": "Practice",
+                        "time": "12:20-13:50",
+                        "audience": ["Н-404"],
+                        "teachers": [chosen_teacher],
+                    }
+                ]
+            elif wd == 4:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Консультация · {chosen_teacher} · все потоки",
+                        "type": "Consultation",
+                        "time": "14:00-15:30",
+                        "audience": ["305"],
+                        "teachers": [chosen_teacher],
+                    }
+                ]
+        else:
+            if wd == 0:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Программирование · {sample_teachers[1]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["412"],
+                        "teachers": [sample_teachers[1]],
+                    }
+                ]
+            elif wd == 1:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ · {sample_teachers[0]}",
+                        "type": "Lecture",
+                        "time": "09:00-10:30",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    },
+                    {
+                        "subject": f"Введение в проектную деятельность · {sample_teachers[2]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["508"],
+                        "teachers": [sample_teachers[2]],
+                    },
+                ]
+            elif wd == 2:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ · {sample_teachers[0]}",
+                        "type": "Practice",
+                        "time": "12:20-13:50",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    }
+                ]
+            elif wd == 3:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Математический анализ · {sample_teachers[0]}",
+                        "type": "Lecture",
+                        "time": "09:00-10:30",
+                        "audience": ["305"],
+                        "teachers": [sample_teachers[0]],
+                    },
+                    {
+                        "subject": f"Программирование · {sample_teachers[1]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["412"],
+                        "teachers": [sample_teachers[1]],
+                    },
+                ]
+            elif wd == 4:
+                days_map[iso_key] = [
+                    {
+                        "subject": f"Офисные приложения · {sample_teachers[2]}",
+                        "type": "Practice",
+                        "time": "10:40-12:10",
+                        "audience": ["301"],
+                        "teachers": [sample_teachers[2]],
+                    }
+                ]
+        cursor += timedelta(days=1)
+
+    grid = [[] for _ in range(7)]
+    for idx in range(7):
+        d = start_date + timedelta(days=idx)
+        for item in days_map.get(d.isoformat(), []):
+            grid[idx].append([item])
+
+    return {
+        "group": group,
+        "mode": mode,
+        "is_session": mode == "session",
+        "teachers": [{"full": t, "short": t} for t in sample_teachers],
+        "from": start_date.isoformat(),
+        "to": end_date.isoformat(),
+        "days": days_map,
+        "grid": grid,
+        "fallback": True,
+    }
+
+
+@app.route("/schedule")
+def get_schedule():
+    group = request.args.get("group", "").strip()
+    teacher_query = request.args.get("teacher", "").strip()
+    mode = request.args.get("mode", "study").strip().lower()
+    if mode not in ("study", "session", "teacher"):
+        mode = "study"
+
+    if mode != "teacher" and not group:
+        return jsonify({"error": "No group specified"}), 400
+
+    is_session = mode == "session"
+    start_date = _parse_date(request.args.get("date"))
+    lookup_target = group or "261-333"
+
+    try:
+        if mode == "teacher":
+            global_raw = (
+                _fetch_teacher_global_schedule(teacher_query) if teacher_query else None
+            )
+            if global_raw:
+                payload = _build_range_days(
+                    global_raw, "teacher", start_date, teacher_filter=""
+                )
+                return jsonify(payload)
+
+            all_groups = _fetch_all_groups()
+            scan_groups = list(dict.fromkeys([lookup_target] + all_groups[:15]))
+            merged_days = {}
+            for g in scan_groups:
+                try:
+                    raw_g = api.get_schedule(group=g, is_session=False)
+                    part = _build_range_days(
+                        raw_g, "teacher", start_date, teacher_filter=teacher_query
+                    )
+                    for iso_k, items in part["days"].items():
+                        for it in items:
+                            it_copy = dict(it)
+                            if g not in it_copy["subject"]:
+                                it_copy["subject"] = f"{it_copy['subject']} · гр. {g}"
+                            merged_days.setdefault(iso_k, []).append(it_copy)
+                except Exception:
+                    continue
+
+            if merged_days:
+                return jsonify(
+                    {
+                        "group": "",
+                        "mode": "teacher",
+                        "is_session": False,
+                        "teachers": _fetch_all_teachers(),
+                        "from": start_date.isoformat(),
+                        "to": (start_date + timedelta(days=90)).isoformat(),
+                        "days": merged_days,
+                        "grid": [[] for _ in range(7)],
+                    }
+                )
+            return jsonify(
+                _fallback_payload(
+                    "", "teacher", start_date, teacher_filter=teacher_query
+                )
+            )
+
+        raw_schedule = api.get_schedule(group=lookup_target, is_session=is_session)
+        payload = _build_range_days(raw_schedule, mode, start_date, teacher_filter="")
+        return jsonify(payload)
+    except Exception as e:
+        print(f"!!! ОШИБКА API расписания: {e}")
+        return jsonify(
+            _fallback_payload(
+                lookup_target,
+                mode,
+                start_date,
+                teacher_filter=teacher_query if mode == "teacher" else "",
+            )
+        )
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
