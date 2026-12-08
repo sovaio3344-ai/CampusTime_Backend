@@ -23,6 +23,19 @@
 </head>
 
 <body>
+  <!-- Патриотический экран при входе -->
+  <div id="patriot-splash" class="patriot-splash" role="dialog" aria-modal="true" aria-label="Государственные символы">
+    <button type="button" class="patriot-close" aria-label="Закрыть и перейти на сайт"
+      onclick="document.getElementById('patriot-splash').remove()">✕</button>
+    <figure class="patriot-portrait">
+      <img src="./assets/putin.jpg" alt="Портрет Президента Российской Федерации">
+      <figcaption>
+        <b>Путин Владимир Владимирович</b>
+        <span>Президент Российской Федерации</span>
+        <small>Фото: kremlin.ru · CC BY 4.0</small>
+      </figcaption>
+    </figure>
+  </div>
   <!-- ... дальше идет твой код body ... -->
   <!-- Фирменный фон -->
   <div class="ambient-bg" aria-hidden="true">
