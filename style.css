@@ -8372,14 +8372,20 @@ html {
 
 body {
     background-color: var(--bg) !important;
-    background-image: radial-gradient(900px 520px at 85% -8%, color-mix(in srgb, var(--acc) 8%, transparent), transparent 64%) !important;
+    background-image:
+        radial-gradient(820px 520px at 12% 12%, color-mix(in srgb, var(--acc) 10%, transparent), transparent 66%),
+        radial-gradient(860px 560px at 88% 18%, color-mix(in srgb, var(--acc2) 9%, transparent), transparent 68%),
+        radial-gradient(760px 520px at 50% 100%, color-mix(in srgb, var(--acc) 6%, transparent), transparent 68%) !important;
     background-attachment: fixed !important;
     background-repeat: no-repeat !important;
 }
 
 :root[data-theme="light"] body {
     background-color: var(--bg) !important;
-    background-image: radial-gradient(900px 520px at 85% -8%, color-mix(in srgb, var(--acc) 6%, transparent), transparent 64%) !important;
+    background-image:
+        radial-gradient(820px 520px at 12% 12%, color-mix(in srgb, var(--acc) 7%, transparent), transparent 66%),
+        radial-gradient(860px 560px at 88% 18%, color-mix(in srgb, var(--acc2) 6%, transparent), transparent 68%),
+        radial-gradient(760px 520px at 50% 100%, color-mix(in srgb, var(--acc) 5%, transparent), transparent 68%) !important;
 }
 
 /* Shell: flat in every theme; light theme stays light */
