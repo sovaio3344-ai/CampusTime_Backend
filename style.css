@@ -8048,6 +8048,28 @@ textarea:hover {
     }
 }
 
+@media (min-width: 1400px) {
+    html {
+        zoom: 1.4375;
+    }
+
+    #app {
+        min-height: calc(100vh / 1.4375);
+    }
+
+    aside {
+        height: calc(100vh / 1.4375) !important;
+        max-height: calc(100vh / 1.4375) !important;
+    }
+
+    #daycard-overlay,
+    #notif-overlay,
+    #headman-overlay {
+        width: calc(100vw / 1.4375);
+        height: calc(100vh / 1.4375);
+    }
+}
+
 /* ---------- Mobile: compact, no gigantism, zero horizontal scroll ---------- */
 @media (max-width: 768px) {
     html,
