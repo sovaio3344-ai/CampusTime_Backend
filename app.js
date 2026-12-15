@@ -293,6 +293,63 @@ const CAMPUSES = [
     { id: 'mk', name: 'Михалковская', dat: 'корпуса на Михалковской', addr: 'ул. Михалковская, 7', metro: 'МЦК Коптево / м. Водный стадион', line: 'МЦК / ЗМЛ', bus: '72, 123', lat: 55.839524, lon: 37.529115 }
 ];
 
+const STUDY_ZONES = {
+    bs: [
+        {
+            id: 'bs-new-lib', name: 'Новая библиотека', place: 'корп. А · ауд. Н-416', tone: 'quiet',
+            type: 'Тихая зона для учёбы', features: ['Читальные места', 'Компьютеры с интернетом', 'Продлённый режим'],
+            hoursLabel: 'Пн–Пт 10:00–22:00 · Сб–Вс выходной',
+            days: { 1: [600, 1320], 2: [600, 1320], 3: [600, 1320], 4: [600, 1320], 5: [600, 1320] },
+            note: 'Пространство для самостоятельной подготовки до 22:00.'
+        },
+        {
+            id: 'bs-bic', name: 'Библиотечный центр БИЦ', place: 'корп. А · 2 этаж', tone: 'lib', sanitary: true,
+            type: 'Тихая зона для учёбы', features: ['Читальные залы', 'Компьютеры с интернетом', 'Справочная помощь'],
+            hoursLabel: 'Пн–Чт 10:00–20:00 · Пт 10:00–18:00 · Сб–Вс выходной',
+            days: { 1: [600, 1200], 2: [600, 1200], 3: [600, 1200], 4: [600, 1200], 5: [600, 1080] },
+            note: 'Последняя пятница месяца — санитарный день.'
+        }
+    ],
+    av: [
+        {
+            id: 'av-new-lib', name: 'Новая библиотека', place: 'ауд. 4905', tone: 'quiet',
+            type: 'Тихая зона для учёбы', features: ['Читальные места', 'Компьютеры с интернетом', 'Продлённый режим'],
+            hoursLabel: 'Пн–Пт 10:00–22:00 · Сб–Вс выходной',
+            days: { 1: [600, 1320], 2: [600, 1320], 3: [600, 1320], 4: [600, 1320], 5: [600, 1320] },
+            note: 'Пространство для самостоятельной подготовки до 22:00.'
+        },
+        {
+            id: 'av-lib', name: 'Библиотека на Автозаводской', place: 'корп. 2 · ауд. 2702, 2706', tone: 'lib',
+            type: 'Библиотечное пространство', features: ['Читальные места', 'Книжный фонд'],
+            hoursLabel: 'Пн–Пт · точное время уточняйте у библиотеки', days: null,
+            note: 'Филиал библиотеки в корпусе 2.'
+        }
+    ],
+    pk: [
+        {
+            id: 'pk-lib', name: 'Библиотека на Корчагина', place: 'ауд. 114', tone: 'lib',
+            type: 'Тихая зона для учёбы', features: ['Читальные места', 'Книжный фонд'],
+            hoursLabel: 'Пн–Пт · точное время уточняйте у библиотеки', days: null,
+            note: 'Библиотека в корпусе на Павла Корчагина.'
+        }
+    ],
+    pr: [
+        {
+            id: 'pr-lib-8', name: 'Библиотека на Прянишникова · 8 этаж', place: '8 этаж · ауд. 2802а', tone: 'lib',
+            type: 'Тихая зона для учёбы', features: ['Читальные места', 'Книжный фонд'],
+            hoursLabel: 'Пн–Пт · точное время уточняйте у библиотеки', days: null,
+            note: '7 этаж закрыт на ремонт — библиотека работает на 8 и 9 этажах.'
+        },
+        {
+            id: 'pr-lib-9', name: 'Библиотека на Прянишникова · 9 этаж', place: '9 этаж', tone: 'lib',
+            type: 'Тихая зона для учёбы', features: ['Читальные места', 'Книжный фонд'],
+            hoursLabel: 'Пн–Пт · точное время уточняйте у библиотеки', days: null,
+            note: 'Временное размещение на 9 этаже на время ремонта.'
+        }
+    ],
+    mk: []
+};
+
 const TRAVEL_MATRIX = {
     d1: { bs: 5, pk: 24, av: 26, pr: 38, mk: 40 },
     d2: { bs: 22, pk: 32, av: 42, pr: 44, mk: 43 },
@@ -385,7 +442,11 @@ const S = {
     ev: [],
     sessionEv: [],
     taskForm: false,
-    tasks: []
+    taskEditId: null,
+    tasks: [],
+    attOpen: false,
+    aiHelpOpen: false,
+    aiResult: null
 };
 
 const AVATARS_KEY = 'campustime_avatars_v1';
@@ -454,8 +515,11 @@ function loadLocalState() {
                 return !n.expiresAt || n.expiresAt > Date.now();
             });
         }
-        if (Array.isArray(p.ev)) S.ev = p.ev.filter(e => e && e.k === 'own');
-        if (Array.isArray(p.tasks)) S.tasks = p.tasks.filter(t => t && t.t && t.dlIso);
+        if (Array.isArray(p.ev)) {
+            S.ev = p.ev.filter(e => e && e.k === 'own');
+            S.ev.forEach(e => { if (typeof e.id === 'number' && e.id > nid) nid = e.id; });
+        }
+        if (Array.isArray(p.tasks)) S.tasks = p.tasks.filter(t => t && t.t && t.dlIso).map(t => ({ ...t, done: !!t.done }));
         if (p.attendance && typeof p.attendance === 'object' && !Array.isArray(p.attendance)) {
             S.attendance = {};
             Object.entries(p.attendance).forEach(([k, v]) => {
@@ -1193,7 +1257,7 @@ function prio(k) {
 }
 
 function ranked() {
-    const list = S.tasks.slice();
+    const list = S.tasks.filter(k => !k.done);
     if (S.taskSort === 'deadline') {
         return list.sort((a, b) => {
             const da = taskDueDate(a), db = taskDueDate(b);
@@ -1317,7 +1381,7 @@ function workloadHours() {
         const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
         const iso = isoOfDate(d);
         let hrs = dayPairsForIso(iso).length * 1.5;
-        S.tasks.forEach(k => { if (k.dlIso === iso) hrs += Math.min(4, est(k) / 2); });
+        S.tasks.forEach(k => { if (!k.done && k.dlIso === iso) hrs += Math.min(4, est(k) / 2); });
         return Math.round(hrs * 10) / 10;
     });
 }
@@ -1448,35 +1512,164 @@ function buildSmartAiRecommendation() {
     return { top, p, estHours, coeff, freeDayName, rationale };
 }
 
+const COMMAND_WEEKDAY_STEMS = [
+    ['понедельник', 0, 'понедельник', 'понедельника'],
+    ['вторник', 1, 'вторник', 'вторника'],
+    ['среду', 2, 'среду', 'среды'],
+    ['среды', 2, 'среду', 'среды'],
+    ['среда', 2, 'среду', 'среды'],
+    ['средой', 2, 'среду', 'среды'],
+    ['четверг', 3, 'четверг', 'четверга'],
+    ['пятниц', 4, 'пятницу', 'пятницы'],
+    ['суббот', 5, 'субботу', 'субботы'],
+    ['воскресен', 6, 'воскресенье', 'воскресенья']
+];
+
+function parseCommandDate(low, now) {
+    const addIso = n => isoOfDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+    const mk = (iso, label) => ({ iso, label });
+    let m = low.match(/(?:^|\s)(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?=\s|$|[,.;!?])/);
+    if (m) {
+        const day = +m[1], mon = +m[2];
+        if (day >= 1 && day <= 31 && mon >= 1 && mon <= 12) {
+            let y = m[3] ? +m[3] : now.getFullYear();
+            if (y < 100) y += 2000;
+            const d = new Date(y, mon - 1, day);
+            if (!isNaN(d.getTime()) && d.getDate() === day) return mk(isoOfDate(d), '');
+        }
+    }
+    const monthWord = w => {
+        w = String(w || '').toLowerCase();
+        if (/^январ/.test(w)) return 0;
+        if (/^феврал/.test(w)) return 1;
+        if (/^март/.test(w)) return 2;
+        if (/^апрел/.test(w)) return 3;
+        if (/^ма[йя]/.test(w)) return 4;
+        if (/^июн/.test(w)) return 5;
+        if (/^июл/.test(w)) return 6;
+        if (/^август/.test(w)) return 7;
+        if (/^сентябр/.test(w)) return 8;
+        if (/^октябр/.test(w)) return 9;
+        if (/^ноябр/.test(w)) return 10;
+        if (/^декабр/.test(w)) return 11;
+        return -1;
+    };
+    m = low.match(/(?:^|\s)(\d{1,2})\s+(январ[а-яё]*|феврал[а-яё]*|март[а-яё]*|апрел[а-яё]*|ма[йя][а-яё]*|июн[а-яё]*|июл[а-яё]*|август[а-яё]*|сентябр[а-яё]*|октябр[а-яё]*|ноябр[а-яё]*|декабр[а-яё]*)/);
+    if (m) {
+        const day = +m[1], mi = monthWord(m[2]);
+        if (mi >= 0 && day >= 1 && day <= 31) {
+            let d = new Date(now.getFullYear(), mi, day);
+            if (d.getMonth() !== mi) d = new Date(now.getFullYear(), mi + 1, 0);
+            if (d.getTime() < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) d = new Date(now.getFullYear() + 1, mi, day);
+            return mk(isoOfDate(d), '');
+        }
+    }
+    m = low.match(/через\s+(\d+)\s*(день|дня|дней|неделю|недели|недель)/);
+    if (m) {
+        const days = (+m[1]) * (/недел/.test(m[2]) ? 7 : 1);
+        return mk(addIso(days || 1), '');
+    }
+    if (/послезавтра/.test(low)) return mk(addIso(2), 'послезавтра');
+    if (/завтра/.test(low)) return mk(addIso(1), 'завтра');
+    if (/сегодня/.test(low)) return mk(TODAY_ISO, 'сегодня');
+    const wm = low.match(/(понедельник[а-яё]*|вторник[а-яё]*|среду|среды|среда|средой|четверг[а-яё]*|пятниц[а-яё]*|суббот[а-яё]*|воскресен[а-яё]*)/);
+    if (wm) {
+        const stemRow = COMMAND_WEEKDAY_STEMS.find(r => wm[1].startsWith(r[0])) || COMMAND_WEEKDAY_STEMS[0];
+        const cur = (now.getDay() + 6) % 7;
+        let diff = (stemRow[1] - cur + 7) % 7;
+        const before = low.slice(0, wm.index);
+        const isDue = /(?:^|\s)(?:до|к)\s*$/.test(before);
+        if (diff === 0 && !isDue) diff = 7;
+        return mk(addIso(diff), stemRow[3]);
+    }
+    return null;
+}
+
+function parseCommandTime(low) {
+    let m = low.match(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?:[^\d]|$)/);
+    if (m) return `${pad2(+m[1])}:${m[2]}`;
+    m = low.match(/(?:^|\s)в\s+([01]?\d|2[0-3])\.([0-5]\d)(?=\s|$|[,.;!?])/);
+    if (m) return `${pad2(+m[1])}:${m[2]}`;
+    m = low.match(/(?:^|\s)в\s+([01]?\d|2[0-3])(?:\s*(?:час(?:а|ов)?|ч))?(?=\s|$|[,.;!?])/);
+    if (m) return `${pad2(+m[1])}:00`;
+    return '';
+}
+
+function extractCommandSubject(q) {
+    const m = String(q || '').match(/(?:^|\s)по\s+([^,.;!?]+)/i);
+    if (!m) return { raw: '', norm: '' };
+    let raw = m[1].trim();
+    raw = raw.replace(/(?:^|\s)(?:в|во|на|к|до|с|со|сегодня|завтра|послезавтра|через|понедельник[а-яё]*|вторник[а-яё]*|среду|среды|среда|средой|четверг[а-яё]*|пятниц[а-яё]*|суббот[а-яё]*|воскресен[а-яё]*|очень|несложн[а-яё]*|сложно|сложн[а-яё]*|тяжело|тяжел[а-яё]*|трудно|хард|легко|легк[а-яё]*|просто|изи|средне|срочно|надо|нужно|сдать|сдавать|подготовиться|сделать)(?:\s|$).*$/i, '').trim();
+    raw = raw.replace(/[.,:;!?]+$/g, '').trim();
+    if (!raw) return { raw: '', norm: '' };
+    return { raw, norm: normalizeSubjectName(raw) };
+}
+
+function normalizeSubjectName(raw) {
+    const s = String(raw || '').trim().replace(/\s+/g, ' ');
+    const low = s.toLowerCase().replace(/ё/g, 'е');
+    const map = {
+        'программирование': 'Программирование', 'программирования': 'Программирование', 'программированию': 'Программирование',
+        'математика': 'Математика', 'математики': 'Математика', 'математике': 'Математика', 'математику': 'Математика',
+        'физика': 'Физика', 'физики': 'Физика', 'физике': 'Физика',
+        'химия': 'Химия', 'химии': 'Химия',
+        'история': 'История', 'истории': 'История',
+        'экономика': 'Экономика', 'экономики': 'Экономика', 'экономике': 'Экономика',
+        'информатика': 'Информатика', 'информатики': 'Информатика', 'информатике': 'Информатика',
+        'философия': 'Философия', 'философии': 'Философия',
+        'право': 'Право', 'права': 'Право',
+        'механика': 'Механика', 'механики': 'Механика', 'механике': 'Механика',
+        'материаловедение': 'Материаловедение', 'материаловедения': 'Материаловедение',
+        'электротехника': 'Электротехника', 'электротехники': 'Электротехника',
+        'черчение': 'Черчение', 'черчения': 'Черчение',
+        'физкультура': 'Физкультура', 'физкультуры': 'Физкультура',
+        'английский язык': 'Английский язык', 'английский': 'Английский язык', 'английскому языку': 'Английский язык', 'английскому': 'Английский язык',
+        'базы данных': 'Базы данных', 'базам данных': 'Базы данных', 'бд': 'Базы данных',
+        'веб-разработка': 'Веб-разработка', 'веб-разработке': 'Веб-разработка', 'веб': 'Веб-разработка',
+        'c++': 'C++', 'cpp': 'C++', 'си++': 'C++', 'c#': 'C#', 'python': 'Python', 'питон': 'Python', 'java': 'Java', 'sql': 'SQL'
+    };
+    if (map[low]) return map[low];
+    const known = new Set();
+    S.tasks.forEach(k => { if (k.c && k.c !== 'Без предмета') known.add(k.c); });
+    Object.values(S.baseStudyDays || {}).forEach(list => {
+        (list || []).forEach(i => { if (i && i.subject) known.add(i.subject); });
+    });
+    const probe = low.slice(0, Math.min(5, low.length));
+    for (const sub of known) {
+        const sl = String(sub).toLowerCase();
+        if (sl === low || sl.startsWith(probe) || low.startsWith(sl.slice(0, Math.min(5, sl.length)))) return sub;
+    }
+    return capFirst(low);
+}
+
+function cleanCommandText(raw) {
+    let s = String(raw || '').trim();
+    s = s.replace(/^\s*(?:пожалуйста[,\s]+)?(?:добавь|добавить|создай|создать|поставь|поставить|запиши|записать|запланируй|запланировать|напомни|напомнить)(?:\s+мне)?\s*/i, '');
+    s = s.replace(/^\s*(?:новую\s+|новое\s+)?(?:задачу|задача|задание|событие|встречу|напоминание)\s*(?:о том,?\s*)?(?:чтобы|что)?\s*/i, '');
+    s = s.replace(/(?:^|\s)(?:сегодня|завтра|послезавтра)(?=\s|$|[,.;!?])/gi, ' ');
+    s = s.replace(/(?:^|\s)(?:в|во|на|к|до)\s+(?:понедельник[а-яё]*|вторник[а-яё]*|среду|среды|среда|средой|четверг[а-яё]*|пятниц[а-яё]*|суббот[а-яё]*|воскресен[а-яё]*)(?=\s|$|[,.;!?])/gi, ' ');
+    s = s.replace(/(?:^|\s)через\s+\d+\s*(?:день|дня|дней|недел[а-яё]*)(?=\s|$|[,.;!?])/gi, ' ');
+    s = s.replace(/(?:^|\s)(?:до|к)\s+\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?(?=\s|$|[,.;!?])/g, ' ');
+    s = s.replace(/(?:^|\s)\d{1,2}\s+(?:январ[а-яё]*|феврал[а-яё]*|март[а-яё]*|апрел[а-яё]*|ма[йя][а-яё]*|июн[а-яё]*|июл[а-яё]*|август[а-яё]*|сентябр[а-яё]*|октябр[а-яё]*|ноябр[а-яё]*|декабр[а-яё]*)(?=\s|$|[,.;!?])/gi, ' ');
+    s = s.replace(/(?:^|\s)в\s+\d{1,2}(?::\d{2}|\.\d{2})?(?:\s*(?:час(?:а|ов)?|ч))?(?=\s|$|[,.;!?])/gi, ' ');
+    s = s.replace(/(?:^|[^\d])\d{1,2}:\d{2}(?=[^\d]|$)/g, ' ');
+    s = s.replace(/(?:^|\s)(?:очень\s+сложно|супер\s*сложно|максимально\s+сложно|очень\s+тяжело|несложно|несложн[а-яё]*|сложно|сложн[а-яё]*|тяжело|тяжел[а-яё]*|трудно|хард|средне|легко|легк[а-яё]*|просто|изи|срочно)(?=\s|$|[,.;!?])/gi, ' ');
+    return s.replace(/[.,;:!?]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
 function parseQuickCommand(raw) {
     const q = String(raw || '').trim();
     if (!q) return null;
-    const low = q.toLowerCase();
+    const low = q.toLowerCase().replace(/ё/g, 'е');
     const now = new Date();
-    const addIso = n => isoOfDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
-    let iso = TODAY_ISO;
-    let dayWord = '';
-    const wdMap = [
-        ['понедельник', 0, 'понедельник'], ['вторник', 1, 'вторник'], ['сред', 2, 'среду'], ['четверг', 3, 'четверг'],
-        ['пятниц', 4, 'пятницу'], ['суббот', 5, 'субботу'], ['воскресен', 6, 'воскресенье']
-    ];
-    if (/послезавтра/.test(low)) { iso = addIso(2); dayWord = 'послезавтра'; }
-    else if (/завтра/.test(low)) { iso = addIso(1); dayWord = 'завтра'; }
-    else if (/сегодня/.test(low)) { iso = TODAY_ISO; dayWord = 'сегодня'; }
-    else {
-        for (const [stem, wd, label] of wdMap) {
-            if (low.includes(stem)) {
-                const cur = (now.getDay() + 6) % 7;
-                let diff = (wd - cur + 7) % 7;
-                if (diff === 0) diff = 7;
-                iso = addIso(diff);
-                dayWord = label;
-                break;
-            }
-        }
-    }
-    const timeM = low.match(/\b([01]?\d|2[0-3])[:.](\d{2})\b/);
-    const startTime = timeM ? `${pad2(+timeM[1])}:${timeM[2]}` : '';
+    const dateInfo = parseCommandDate(low, now);
+    const hasDate = !!dateInfo;
+    const iso = dateInfo ? dateInfo.iso : TODAY_ISO;
+    const startTime = parseCommandTime(low);
+    const subjInfo = extractCommandSubject(q);
+    const subjRaw = subjInfo.raw;
+    const subjNorm = subjInfo.norm;
+
     const campusWords = { bs: ['семёновск', 'семеновск'], pk: ['корчагин'], av: ['автозаводск'], pr: ['прянишник'], mk: ['михалковск'] };
     let campus = null;
     for (const [id, words] of Object.entries(campusWords)) {
@@ -1486,63 +1679,94 @@ function parseQuickCommand(raw) {
         const firstPair = dayPairsForIso(iso)[0];
         if (firstPair && firstPair.r) campus = getCampus();
     }
-    const isTask = /(лаб|лаборатор|контрольн|домашк|задан|тест|реферат|курсов|проект|эссе|(?:^|\s)дз(?:\s|$))/.test(low);
-    const isPlanEvent = /(встреч|спорт|зал|трениров|кружок|мероприят|консультац|экзамен|зач[её]т|созвон|собеседован)/.test(low);
 
-    if (isTask) {
-        const subjM = low.match(/(?:^|\s)по\s+([a-zа-яё0-9+#._\-\s]+)/i);
-        let subj = subjM ? subjM[1] : '';
-        if (subj) {
-            subj = subj
-                .replace(/(?:^|\s)(в|во|на|к|до|с|сегодня|завтра|послезавтра|понедельник\w*|вторник\w*|сред\w*|четверг\w*|пятниц\w*|суббот\w*|воскресен\w*|сложн\w*|легк\w*|очень|срочно|надо|нужно|сдать|сдавать)(?:\s|$).*$/i, '')
-                .trim();
-            if (/^[a-z]/.test(subj)) subj = subj.charAt(0).toUpperCase() + subj.slice(1);
+    let diff = 3;
+    if (/несложн|не\s+сложн/.test(low)) diff = 2;
+    else if (/очень\s+сложн|супер\s*сложн|максимально\s+сложн|очень\s+тяжел|хардкор/.test(low)) diff = 5;
+    else if (/сложн|тяжел|трудно|хард/.test(low)) diff = 4;
+    else if (/средн/.test(low)) diff = 3;
+    else if (/легк|просто|изи/.test(low)) diff = 2;
+
+    const explicitTask = /задач[ауы]?|задани[ея]|напомн/.test(low);
+    const explicitEvent = /(?:^|[^а-яё])событ|трениров|встреч|созвон|мероприят|консультац|бассейн|секци|кружок|кино|театр|концерт|стоматолог|(?:^|[^а-яё])врач/.test(low);
+    const taskKind = /лаборатор|(?:^|[^а-яё])лаб|контрольн|домашк|(?:^|[^а-яё])дз(?:[^а-яё]|$)|реферат|курсов|эссе|коллоквиум|отчет|тест|проект|подготовит|сдать|сдавать|сделать|выполнить|написать|решить/.test(low);
+    const planVerb = /(?:^|[^а-яё])(?:поставь|поставить|запланируй|запланировать|запиши|записать)(?:[^а-яё]|$)/.test(low);
+
+    let type = 'scenario';
+    if (explicitTask) type = 'task';
+    else if (explicitEvent) type = 'event';
+    else if (planVerb && (startTime || hasDate)) type = 'event';
+    else if (taskKind) type = 'task';
+    else if (startTime && (hasDate || campus)) type = 'event';
+    else if (hasDate) type = 'task';
+
+    const dateLabel = dateInfo && dateInfo.label ? dateInfo.label : '';
+
+    if (type === 'task') {
+        const kindRules = [
+            [/лаборатор|(?:^|[^а-яё])лаб/, 'Лабораторная работа'],
+            [/контрольн/, 'Контрольная работа'],
+            [/домашк|(?:^|[^а-яё])дз(?:[^а-яё]|$)/, 'Домашнее задание'],
+            [/курсов/, 'Курсовая работа'],
+            [/реферат/, 'Реферат'],
+            [/эссе/, 'Эссе'],
+            [/тест/, 'Тест'],
+            [/проект/, 'Проект']
+        ];
+        const kindHit = kindRules.find(([re]) => re.test(low));
+        const numHit = q.match(/№\s*\d+/) || q.match(/(?:^|[^а-яё])номер\s+(\d+)/i);
+        const num = numHit ? `№${String(numHit[0]).match(/\d+/)[0]}` : '';
+        let title = '';
+        if (kindHit) {
+            title = `${kindHit[1]}${num ? ` ${num}` : ''}${subjRaw ? ` по ${subjRaw}` : ''}`;
+        } else {
+            title = capFirst(cleanCommandText(q)) || 'Новая задача';
         }
-        const diff = /очень сложн|сложн|тяж[её]л|хард/.test(low) ? 5 : /легк|просто|изи/.test(low) ? 2 : 3;
-        const kind = /лаб/.test(low) ? 'Лабораторная работа'
-            : /контрольн/.test(low) ? 'Контрольная работа'
-                : /домашк|\bдз\b/.test(low) ? 'Домашнее задание'
-                    : /курсов/.test(low) ? 'Курсовая работа'
-                        : /реферат/.test(low) ? 'Реферат'
-                            : /проект/.test(low) ? 'Проект'
-                                : /тест/.test(low) ? 'Тест' : 'Задание';
-        const title = subj ? `${kind} по ${subj}` : `${kind}${dayWord ? ` · ${dayWord}` : ''}`;
+        title = title.slice(0, 90);
+        const dueTime = startTime || '23:59';
+        const task = {
+            id: Date.now(), t: title, c: subjNorm || 'Без предмета', d: diff,
+            dlIso: iso, dlTime: dueTime, n: 0, lastFeedback: '', done: false
+        };
         return {
             type: 'task',
-            task: { id: Date.now(), t: title, c: subj || 'Без предмета', d: diff, dlIso: iso, dlTime: '23:59', n: 0, lastFeedback: '' }
+            task,
+            meta: { title, subject: task.c, subjectRaw: subjRaw, diff, iso, time: dueTime, dateLabel, explicit: explicitTask }
         };
     }
 
-    if (isPlanEvent || (startTime && (dayWord || campus))) {
+    if (type === 'event') {
         const st = startTime || '10:00';
         const en = fmt(mins(st) + 90);
         const dObj = new Date(`${iso}T00:00:00`);
         const wd = (dObj.getDay() + 6) % 7;
-        const title = q
-            .replace(/(?:^|\s)(сегодня|завтра|послезавтра)(?=\s|$)/gi, ' ')
-            .replace(/(?:^|\s)в\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)(?=\s|$)/gi, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-        const cleanTitle = (title.charAt(0).toUpperCase() + title.slice(1)).slice(0, 70);
+        const title = capFirst(cleanCommandText(q) || 'Событие').slice(0, 80);
+        const event = { wd, iso, st, en, title, campusId: campus ? campus.id : '' };
         return {
             type: 'event',
-            event: { wd, iso, st, en, title: cleanTitle, campusId: campus ? campus.id : '' }
+            event,
+            meta: { title, iso, st, en, dateLabel, campus: campus ? campus.name : '', explicit: explicitEvent }
         };
     }
 
     let scenario = 'wake';
     if (/дорог|маршрут|корпус|метро|ехать|добраться/.test(low)) scenario = 'route';
     else if (/задан|лаб|срок|дедлайн|успе|успеть/.test(low)) scenario = 'tasks';
-    else if (/аудитор|перенос|отмен|пар/.test(low)) scenario = 'rooms';
+    else if (/аудитор|перенос|отмен|пар|коворкинг|учебн.*зон/.test(low)) scenario = 'rooms';
     return { type: 'scenario', scenario };
 }
 
 function applyQuickCommand(raw) {
     const res = parseQuickCommand(raw);
-    if (!res) return toast('Напишите команду, например: «Лабораторная работа по программированию в пятницу»');
+    if (!res) return toast('Напишите команду, например: «Добавь задачу сдать лабу по C++ в пятницу сложно»');
     if (res.type === 'task') {
         S.tasks.push(res.task);
         S.aiScenario = 'tasks';
+        S.aiResult = {
+            kind: 'task', id: res.task.id, title: res.task.t, subject: res.task.c,
+            diff: res.task.d, iso: res.task.dlIso, time: res.task.dlTime,
+            source: String(raw || '').trim(), openTab: 'tasks'
+        };
         saveLocalState();
         persistSessionToServer();
         render();
@@ -1551,8 +1775,15 @@ function applyQuickCommand(raw) {
     if (res.type === 'event') {
         const ev = res.event;
         const camp = ev.campusId ? CAMPUSES.find(c => c.id === ev.campusId) : null;
-        S.ev.push(E(ev.wd, ev.st, ev.en, ev.title, camp ? `Корпус: ${camp.name}` : '', 'own', 0, ev.iso));
+        const prevCampusId = S.campusId;
+        const created = E(ev.wd, ev.st, ev.en, ev.title, camp ? `Корпус: ${camp.name}` : '', 'own', 0, ev.iso);
+        S.ev.push(created);
         if (ev.campusId) S.campusId = ev.campusId;
+        S.aiResult = {
+            kind: 'event', id: created.id, title: ev.title, iso: ev.iso, st: ev.st, en: ev.en,
+            campus: camp ? camp.name : '', prevCampusId, changedCampus: !!ev.campusId && prevCampusId !== S.campusId,
+            source: String(raw || '').trim(), openTab: 'cal'
+        };
         saveLocalState();
         persistSessionToServer();
         render();
@@ -1722,39 +1953,124 @@ function attWarning(total, missed) {
 
 function renderAttendanceCard() {
     const subjects = attSubjects();
+    const openAttr = S.attOpen ? ' open' : '';
     if (!subjects.length) {
-        return `<div class="card att-card">
-          <div class="att-head"><div><span class="kicker">Посещаемость</span><h2>Допуск к зачёту</h2></div><span class="bd">Порог 75%</span></div>
-          <p class="mu att-empty">Расписание группы ещё не загружено — посещаемость появится автоматически после его загрузки.</p>
+        return `<details class="card att-card att-collapse"${openAttr}>
+          <summary class="att-summary">
+            <span class="att-summary-main"><span class="kicker">Посещаемость</span><b>Допуск к зачёту</b></span>
+            <span class="att-summary-right"><em class="bd">Порог 75%</em><span class="att-chevron">▾</span></span>
+          </summary>
+          <div class="att-body"><p class="mu att-empty">Расписание группы ещё не загружено — посещаемость появится автоматически после его загрузки.</p></div>
+        </details>`;
+    }
+    const worst = subjects.reduce((acc, g) => {
+        const pct = g.total ? g.present / g.total : 0;
+        return !acc || pct < acc.pct ? { pct, subject: g.subject } : acc;
+    }, null);
+    return `<details class="card att-card att-collapse"${openAttr}>
+      <summary class="att-summary">
+        <span class="att-summary-main">
+          <span class="kicker">Посещаемость</span>
+          <b>Допуск к зачёту</b>
+          <small class="mu">${subjects.length} ${pl(subjects.length, ['предмет', 'предмета', 'предметов'])} · минимум ${Math.round((worst ? worst.pct : 0) * 100)}% посещений</small>
+        </span>
+        <span class="att-summary-right"><em class="bd">Порог 75%</em><span class="att-chevron">▾</span></span>
+      </summary>
+      <div class="att-body">
+        <div class="att-head">
+          <div><p class="mu">Отмечайте занятие в один клик. Порог допуска — 75%.</p></div>
+        </div>
+        <div class="att-list">
+          ${subjects.map(g => {
+              const pct = g.total ? Math.round((g.present / g.total) * 100) : 0;
+              const warn = attWarning(g.total, g.missed);
+              const next = g.lessons.find(l => !S.attendance[l.key]);
+              const enc = encodeURIComponent(g.subject);
+              return `<div class="att-row">
+                <div class="att-row-head">
+                  <b>${esc(g.subject)}</b>
+                  <span>${g.present} из ${g.total} занятий · ${pct}%</span>
+                </div>
+                <div class="bar att-bar"><i style="width:${pct}%"></i></div>
+                <div class="att-foot">
+                  <span class="att-warn ${warn.danger ? 'danger' : ''}">${esc(warn.text)}</span>
+                  <div class="att-actions">
+                    <button type="button" class="ghost att-btn" data-a="att-mark" data-v="${enc}:p" ${next ? '' : 'disabled'}>Посещено</button>
+                    <button type="button" class="ghost att-btn" data-a="att-mark" data-v="${enc}:m" ${next ? '' : 'disabled'}>Пропуск</button>
+                  </div>
+                </div>
+                ${next ? `<small class="att-next mu">Следующее для отметки: ${esc(fmtDayMonth(next.iso))}, ${esc(next.s)}–${esc(next.e)}${next.room ? ` · ${esc(next.room)}` : ''}</small>` : '<small class="att-next mu">Все занятия в загруженном расписании отмечены.</small>'}
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+    </details>`;
+}
+
+function isLastFridayOfMonth(d) {
+    if (d.getDay() !== 5) return false;
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    return d.getDate() + 7 > last.getDate();
+}
+
+function zoneStatus(z) {
+    const now = new Date();
+    if (z.sanitary && isLastFridayOfMonth(now)) return { cls: 'warn', label: 'Санитарный день' };
+    if (!z.days) return { cls: 'info', label: 'Пн–Пт · режим библиотеки' };
+    const day = now.getDay();
+    const span = z.days[day];
+    const minsNow = now.getHours() * 60 + now.getMinutes();
+    if (!span) return { cls: 'closed', label: 'Закрыто · выходной' };
+    if (minsNow < span[0]) return { cls: 'soon', label: `Откроется в ${fmt(span[0])}` };
+    if (minsNow >= span[1]) return { cls: 'closed', label: 'Закрыто до следующего рабочего дня' };
+    return { cls: 'open', label: `Открыто до ${fmt(span[1])}` };
+}
+
+function renderTaskCard(k, doneMode = false) {
+    const p = prio(k);
+    const due = taskDueDate(k);
+    const overdue = !doneMode && due && due.getTime() < Date.now();
+    const fb = fbKey(k.lastFeedback);
+    const effortBtns = FB_KEYS.map(key => `<button type="button" class="effort-btn ${fb === key ? 'on' : ''}" data-a="fb" data-v="${k.id}:${key}" aria-pressed="${fb === key}">${FB_LABELS[key]}</button>`).join('');
+    if (doneMode) {
+        return `<div class="card task done">
+          <div class="task-top">
+            <div>
+              <b class="task-title">${esc(k.t)}</b>
+              <div class="task-meta">${esc(k.c)} · Срок был: ${esc(dlT(k))}</div>
+            </div>
+            <em class="bd ok">Выполнено</em>
+          </div>
+          <div class="task-foot">
+            <span class="mu">${k.doneAt ? `Отмечено ${fmtDateTime(new Date(k.doneAt))}` : 'Завершено'}</span>
+            <div class="task-actions">
+              <button type="button" class="ghost sm task-act task-done-btn" data-a="toggle-task" data-v="${k.id}">Вернуть</button>
+              <button type="button" class="ghost sm task-act task-del" data-a="del-task" data-v="${k.id}">Удалить</button>
+            </div>
+          </div>
         </div>`;
     }
-    return `<div class="card att-card">
-      <div class="att-head">
-        <div><span class="kicker">Посещаемость</span><h2>Допуск к зачёту</h2><p class="mu">Отмечайте занятие в один клик. Порог допуска — 75%.</p></div>
-        <span class="bd">Порог 75%</span>
+    return `<div class="card task ${overdue ? 'overdue' : ''}">
+      <div class="task-top">
+        <div>
+          <b class="task-title">${esc(k.t)}</b>
+          <div class="task-meta">${esc(k.c)} · Срок: ${esc(dlT(k))}</div>
+        </div>
+        <em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em>
       </div>
-      <div class="att-list">
-        ${subjects.map(g => {
-            const pct = g.total ? Math.round((g.present / g.total) * 100) : 0;
-            const warn = attWarning(g.total, g.missed);
-            const next = g.lessons.find(l => !S.attendance[l.key]);
-            const enc = encodeURIComponent(g.subject);
-            return `<div class="att-row">
-              <div class="att-row-head">
-                <b>${esc(g.subject)}</b>
-                <span>${g.present} из ${g.total} занятий · ${pct}%</span>
-              </div>
-              <div class="bar att-bar"><i style="width:${pct}%"></i></div>
-              <div class="att-foot">
-                <span class="att-warn ${warn.danger ? 'danger' : ''}">${esc(warn.text)}</span>
-                <div class="att-actions">
-                  <button type="button" class="ghost att-btn" data-a="att-mark" data-v="${enc}:p" ${next ? '' : 'disabled'}>Посещено</button>
-                  <button type="button" class="ghost att-btn" data-a="att-mark" data-v="${enc}:m" ${next ? '' : 'disabled'}>Пропуск</button>
-                </div>
-              </div>
-              ${next ? `<small class="att-next mu">Следующее для отметки: ${esc(fmtDayMonth(next.iso))}, ${esc(next.s)}–${esc(next.e)}${next.room ? ` · ${esc(next.room)}` : ''}</small>` : '<small class="att-next mu">Все занятия в загруженном расписании отмечены.</small>'}
-            </div>`;
-        }).join('')}
+      <div class="bar task-bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
+      <div class="task-meta">Оценка трудоёмкости: ~${est(k)} ч · Начать не позже: ${esc(p.start)}</div>
+      <div class="effort-wrap">
+        <small class="effort-caption">Оцените фактическую сложность после выполнения</small>
+        <div class="effort-scale" role="group" aria-label="Фактическая сложность">${effortBtns}</div>
+      </div>
+      <div class="task-foot">
+        <span class="mu">Сложность ${k.d.toFixed(1)} из 5</span>
+        <div class="task-actions">
+          <button type="button" class="ghost sm task-act task-done-btn" data-a="toggle-task" data-v="${k.id}">Готово</button>
+          <button type="button" class="ghost sm task-act" data-a="task-edit" data-v="${k.id}">Изменить</button>
+          <button type="button" class="ghost sm task-act task-del" data-a="del-task" data-v="${k.id}">Удалить</button>
+        </div>
       </div>
     </div>`;
 }
@@ -2075,8 +2391,9 @@ async function loadFreeRooms(force = false) {
     }
 }
 
-function renderQuietCard() {
+function renderZonesCard() {
     const camp = getCampus();
+    const zones = STUDY_ZONES[S.campusId] || [];
     const data = S.freeRooms && S.freeRooms.campus === S.campusId ? S.freeRooms : null;
     const loading = S.freeRoomsLoading || !!(data && data.loading);
     const scanned = data ? (data.scanned || 0) : 0;
@@ -2085,23 +2402,109 @@ function renderQuietCard() {
     const duration = (data && data.duration) || 90;
     const endWin = fmt(mins(at) + duration);
     const rooms = data && Array.isArray(data.rooms) ? data.rooms : [];
-    return `<div class="card quiet-card">
-      <div class="quiet-head">
+    const roomsByCorpus = loading
+        ? 'проверяем свободные аудитории…'
+        : data && data.error
+            ? 'данные по аудиториям временно недоступны'
+            : rooms.length
+                ? `свободно ${rooms.length} ${pl(rooms.length, ['аудитория', 'аудитории', 'аудиторий'])} по расписанию`
+                : 'свободных аудиторий по расписанию не найдено';
+    const liveBadge = loading
+        ? `Сканируем расписание: ${scanned}/${total || '…'}`
+        : data && data.error
+            ? 'Аудитории недоступны'
+            : rooms.length
+                ? `${rooms.length} ${pl(rooms.length, ['свободная аудитория', 'свободные аудитории', 'свободных аудиторий'])}`
+                : 'Свободных аудиторий не найдено';
+    return `<div class="card zones-card">
+      <div class="zones-head">
         <div>
-          <span class="kicker">Свободные аудитории</span>
-          <h2>Где сейчас тихо</h2>
-          <p class="mu">${esc(camp.name)} · окно ${esc(at)}–${esc(endWin)} · занятия не проводятся</p>
+          <span class="kicker">Учебные пространства</span>
+          <h2>Коворкинги и учебные зоны корпусов</h2>
+          <p class="mu">Официальные библиотечные зоны и свободные аудитории по расписанию групп.</p>
         </div>
-        <div class="quiet-actions">
-          <span class="bd ${!loading && scanned ? 'ok' : ''}">${loading ? `Сканируем группы: ${scanned}/${total || '…'}` : `Проверено групп: ${scanned}`}</span>
-          <button type="button" class="ghost" data-a="quiet-refresh">Обновить</button>
-        </div>
+        <span class="bd ${!loading && !(data && data.error) && rooms.length ? 'ok' : ''}">${esc(liveBadge)}</span>
       </div>
-      ${data && data.error
+      <div class="zones-switch" role="group" aria-label="Выбор корпуса">
+        ${CAMPUSES.map(c => `<button type="button" class="campus-chip ${c.id === S.campusId ? 'on' : ''}" data-a="campus" data-v="${c.id}" aria-pressed="${c.id === S.campusId}">${esc(c.name)}</button>`).join('')}
+      </div>
+      ${zones.length ? `<div class="zones-grid">${zones.map(z => {
+          const st = zoneStatus(z);
+          return `<div class="zone-card ${esc(z.tone || 'quiet')}">
+            <div class="zone-head">
+              <div>
+                <b class="zone-name">${esc(z.name)}</b>
+                <div class="zone-place">${esc(camp.name)} · ${esc(z.place)}</div>
+              </div>
+              <em class="zone-status ${st.cls}">${esc(st.label)}</em>
+            </div>
+            <div class="zone-type"><span class="zone-type-dot"></span>${esc(z.type)}</div>
+            <div class="zone-features">${(z.features || []).map(f => `<span class="zone-feat">${esc(f)}</span>`).join('')}</div>
+            <div class="zone-meta">
+              <span>Режим работы: <b>${esc(z.hoursLabel)}</b></span>
+              <span>Загруженность корпуса: <b>${esc(roomsByCorpus)}</b></span>
+              ${z.note ? `<span class="zone-note">${esc(z.note)}</span>` : ''}
+            </div>
+            <div class="zone-foot">
+              <span class="zone-live">Окно проверки ${esc(at)}–${esc(endWin)}</span>
+              <button type="button" class="btn sm zone-route" data-a="zone-route" data-v="${camp.id}">Построить маршрут</button>
+            </div>
+          </div>`;
+      }).join('')}</div>` : `<div class="zones-empty"><b>Отдельные библиотечные зоны не указаны</b><span>Для корпуса «${esc(camp.name)}» в официальном справочнике нет отдельных учебных зон. Свободные аудитории ниже рассчитаны по реальному расписанию групп.</span></div>`}
+      <div class="zones-live">
+        <div class="zones-live-head">
+          <div>
+            <span class="kicker">Свободные аудитории корпуса</span>
+            <b>Где сейчас тихо · ${esc(camp.name)}</b>
+            <p class="mu">Окно ${esc(at)}–${esc(endWin)} · занятия в проверенных группах не проводятся</p>
+          </div>
+          <div class="quiet-actions">
+            <span class="bd ${!loading && scanned ? 'ok' : ''}">${loading ? `Сканируем группы: ${scanned}/${total || '…'}` : `Проверено групп: ${scanned}`}</span>
+            <button type="button" class="ghost" data-a="quiet-refresh">Обновить</button>
+          </div>
+        </div>
+        ${data && data.error
             ? `<div class="quiet-empty">${esc(data.error)}</div>`
             : rooms.length
                 ? `<div class="quiet-grid">${rooms.map(r => `<div class="quiet-room"><b>${esc(r.room)}</b><span>свободна до ${esc(r.freeUntil || endWin)}</span></div>`).join('')}</div>`
                 : `<div class="quiet-empty">${loading ? 'Сканируем расписание групп — список аудиторий появится через несколько секунд.' : 'В расписании проверенных групп нет свободных аудиторий этого корпуса на ближайшие 1,5 часа.'}</div>`}
+      </div>
+      <p class="zones-note">Загруженность зон не измеряется датчиками: статус «Открыто / Закрыто» рассчитан по официальному режиму работы, доступность аудиторий — по расписанию групп Мосполитеха.</p>
+    </div>`;
+}
+
+function renderQuietCard() {
+    return renderZonesCard();
+}
+
+function renderAiCommandResult() {
+    const r = S.aiResult;
+    if (!r) return '';
+    const isTask = r.kind === 'task';
+    const fields = isTask
+        ? [
+            ['Предмет', r.subject || 'Без предмета'],
+            ['Срок', `${fullDateLabel(r.iso)}, ${r.time}`],
+            ['Сложность', `${Number(r.diff).toFixed(1)} из 5`]
+        ]
+        : [
+            ['Дата', fullDateLabel(r.iso)],
+            ['Время', `${r.st}–${r.en}`],
+            ['Место', r.campus ? `Корпус: ${r.campus}` : 'Без привязки к корпусу']
+        ];
+    return `<div class="card ai-confirm ${isTask ? 'task' : 'event'}">
+      <div class="ai-result-head">
+        <div><span class="kicker">${isTask ? 'Задача создана' : 'Событие добавлено'}</span><b class="ai-result-title">${esc(r.title)}</b></div>
+        <em class="bd ok">${isTask ? 'В задачах' : 'В календаре'}</em>
+      </div>
+      <div class="ai-confirm-fields">
+        ${fields.map(([k, v]) => `<div class="ai-confirm-field"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
+      </div>
+      <p class="ai-confirm-note mu">Распознано детерминированным парсером (правила, регулярные выражения и словари, без LLM): тип, название, ${isTask ? 'предмет, срок и сложность' : 'дата, время и корпус'}.</p>
+      <div class="ai-confirm-actions">
+        <button type="button" class="btn sm" data-a="ai-open">${isTask ? 'Открыть в задачах' : 'Открыть в календаре'}</button>
+        <button type="button" class="ghost sm" data-a="ai-undo">Отменить</button>
+      </div>
     </div>`;
 }
 
@@ -2215,6 +2618,7 @@ const V = {
         const gapTxt = nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + (gap % 60) + ' мин' : '—';
         const greeting = getDayGreeting();
         const firstName = getFirstName(S.userName);
+        const activeCnt = S.tasks.filter(t => !t.done).length;
 
         return `
         <div class="page-head">
@@ -2230,7 +2634,7 @@ const V = {
 
         <div class="stats">
             <div class="card stat stat-class"><span class="ico">${ic('cal')}</span><div><b>${todayCount}</b><span>${pl(todayCount, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
-            <div class="card stat stat-deadline"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>${pl(S.tasks.length, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
+            <div class="card stat stat-deadline"><span class="ico">${ic('tasks')}</span><div><b>${activeCnt}</b><span>${pl(activeCnt, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
             <div class="card stat stat-event"><span class="ico">${ic('clock')}</span><div><b>${gapTxt}</b><span>${nx && nx.dayOffset ? 'до занятия завтра' : 'до следующего занятия'}</span></div></div>
         </div>
 
@@ -2296,14 +2700,33 @@ const V = {
 
         <div class="ai-command">
           <span class="ai-command-ico">${ic('ai')}</span>
-          <input id="ai-quick" type="text" autocomplete="off" placeholder="Опишите задачу или событие одной строкой" aria-label="Команда ИИ-помощнику">
+          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу сдать лабу по C++ в пятницу сложно" aria-label="Команда ИИ-помощнику">
+          <div class="ai-help-wrap">
+            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Какие команды понимает помощник">?</button>
+            ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
+              <b>Что понимает помощник</b>
+              <p class="mu">Детерминированный парсер: глагол-триггер, тип, день, время и сложность. Без нейросети.</p>
+              <ul>
+                <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
+                <li><code>напомни…</code> — задача с дедлайном</li>
+                <li><code>поставь событие…</code> — событие в календаре</li>
+                <li>День: <code>сегодня</code>, <code>завтра</code>, <code>в пятницу</code>, <code>до воскресенья</code>, <code>20.12</code></li>
+                <li>Время: <code>в 18:00</code>; сложность: <code>легко</code>, <code>сложно</code>, <code>очень сложно</code></li>
+                <li>Предмет: <code>по C++</code>, <code>по математике</code>, <code>по программированию</code></li>
+              </ul>
+              <span class="ai-help-note">Пример: «Создай задачу подготовиться к коллоквиуму завтра в 18:00».</span>
+            </div>` : ''}
+          </div>
           <button type="button" class="btn" data-a="ai-quick-send">Разобрать</button>
         </div>
         <div class="ai-chips">
-          <button type="button" class="chip" data-a="ai-example" data-v="Лабораторная работа №4 по программированию в пятницу">Лабораторная работа №4 в пятницу</button>
-          <button type="button" class="chip" data-a="ai-example" data-v="Контрольная работа по математике завтра">Контрольная работа завтра</button>
-          <button type="button" class="chip" data-a="ai-example" data-v="Встреча с куратором завтра в 15:30">Встреча с куратором в 15:30</button>
+          <button type="button" class="chip" data-a="ai-example" data-v="Добавь задачу сдать лабу по C++ в пятницу сложно">Лаба по C++ в пятницу</button>
+          <button type="button" class="chip" data-a="ai-example" data-v="Создай задачу подготовиться к коллоквиуму завтра в 18:00">Коллоквиум завтра в 18:00</button>
+          <button type="button" class="chip" data-a="ai-example" data-v="Поставь событие тренировка в среду в 19:00">Тренировка в среду в 19:00</button>
+          <button type="button" class="chip" data-a="ai-example" data-v="Напомни сделать отчёт до воскресенья">Отчёт до воскресенья</button>
         </div>
+
+        ${renderAiCommandResult()}
 
         <div class="card ai-focus">
           <div class="ai-focus-head">
@@ -2367,7 +2790,7 @@ const V = {
             const hasExam = dayEvs.some(x => x.k === 'pair' && isExamEvent(x));
             const hasOwn = dayEvs.some(x => x.k === 'own');
             const hasUni = dayEvs.some(x => x.k === 'uni');
-            const hasDl = S.tasks.some(k => k.dlIso === iso && taskDueDate(k));
+            const hasDl = S.tasks.some(k => !k.done && k.dlIso === iso && taskDueDate(k));
             const isFreeWin = bestWin && iso >= bestWin.startIso && iso <= bestWin.endIso;
             const isSel = day === safeDay;
             const marks = [
@@ -2476,7 +2899,14 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
     },
     tasks() {
         const list = ranked();
-        const diffOptions = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${n} из 5${n === 1 ? ' — легко' : n === 5 ? ' — очень сложно' : ''}</option>`).join('');
+        const doneList = S.tasks.filter(k => k.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+        const activeCnt = S.tasks.filter(k => !k.done).length;
+        const totalCnt = S.tasks.length;
+        const doneCnt = doneList.length;
+        const pct = totalCnt ? Math.round(doneCnt / totalCnt * 100) : 0;
+        const editing = S.taskEditId ? S.tasks.find(k => k.id === S.taskEditId) : null;
+        const editDiff = editing ? Math.max(1, Math.min(5, Math.round(editing.d))) : 3;
+        const diffOptions = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === editDiff ? 'selected' : ''}>${n} из 5${n === 1 ? ' — легко' : n === 5 ? ' — очень сложно' : ''}</option>`).join('');
         const subjects = Array.from(new Set([
             ...S.tasks.map(k => k.c).filter(c => c && c !== 'Без предмета'),
             ...Object.values(S.baseStudyDays || {}).flat().map(i => i.subject).filter(Boolean)
@@ -2495,18 +2925,22 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="task-sort" data-v="diff">По сложности</button>
             <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
           </div>
+          <div class="tasks-summary" aria-label="Прогресс по заданиям">
+            <span class="tasks-summary-txt"><b>${doneCnt}</b> из ${totalCnt} выполнено</span>
+            <span class="bar tasks-summary-bar"><i style="width:${pct}%"></i></span>
+          </div>
         </div>
-        ${S.taskForm ? `<div class="card form-card" style="margin-top:14px">
-          <div class="row" style="margin-bottom:4px;"><h2>Новое задание</h2><button type="button" class="ghost" data-a="task-form">✕</button></div>
-          <p class="mu" style="font-size:13px;">Заполните поля — подсказки под полями объяснят, на что влияет каждое значение.</p>
+        ${S.taskForm ? `<div class="card form-card task-form-card">
+          <div class="row" style="margin-bottom:4px;"><h2>${editing ? 'Редактировать задание' : 'Новое задание'}</h2><button type="button" class="ghost" data-a="task-form" aria-label="Закрыть форму">✕</button></div>
+          <p class="mu" style="font-size:13px;">${editing ? 'Измените поля и сохраните — приоритет и оценка часов пересчитаются.' : 'Заполните поля — подсказки под полями объяснят, на что влияет каждое значение.'}</p>
           <div class="f" style="margin-top:12px">
             <label>Название работы
-              <input id="tk-t" placeholder="Например: Лабораторная работа №4" maxlength="90">
+              <input id="tk-t" placeholder="Например: Лабораторная работа №4" maxlength="90" value="${editing ? esc(editing.t) : ''}">
               <small class="field-hint">Как назвать задачу в списке.</small>
             </label>
             <div class="f2">
               <label>Предмет
-                <input id="tk-c" list="tk-subjects" placeholder="Например: Программирование" autocomplete="off">
+                <input id="tk-c" list="tk-subjects" placeholder="Например: Программирование" autocomplete="off" value="${editing && editing.c !== 'Без предмета' ? esc(editing.c) : ''}">
                 <datalist id="tk-subjects">${subjects.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>
                 <small class="field-hint">Подсказки — из ваших задач и расписания.</small>
               </label>
@@ -2517,45 +2951,26 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             </div>
             <div class="f2">
               <label>Дата сдачи
-                <input id="tk-date" type="date" value="${TODAY_ISO}">
+                <input id="tk-date" type="date" value="${editing ? esc(editing.dlIso) : TODAY_ISO}">
                 <small class="field-hint">День дедлайна.</small>
               </label>
               <label>Время сдачи
-                <input id="tk-time" type="time" value="23:59">
+                <input id="tk-time" type="time" value="${editing ? esc(editing.dlTime || '23:59') : '23:59'}">
                 <small class="field-hint">Обычно 23:59.</small>
               </label>
             </div>
             <div class="err" id="tk-err"></div>
-            <button type="button" class="btn" data-a="add-task">Сохранить задание</button>
+            <button type="button" class="btn" data-a="add-task">${editing ? 'Сохранить изменения' : 'Сохранить задание'}</button>
           </div>
         </div>` : ''}
-        <div style="margin-top:16px">${renderAttendanceCard()}</div>
-        <div class="task-list" style="margin-top:12px">${list.length ? list.map(k => {
-            const p = prio(k);
-            const due = taskDueDate(k);
-            const overdue = due && due.getTime() < Date.now();
-            const fb = fbKey(k.lastFeedback);
-            const effortBtns = FB_KEYS.map(key => `<button type="button" class="effort-btn ${fb === key ? 'on' : ''}" data-a="fb" data-v="${k.id}:${key}" aria-pressed="${fb === key}">${FB_LABELS[key]}</button>`).join('');
-            return `<div class="card task ${overdue ? 'overdue' : ''}">
-              <div class="task-top">
-                <div>
-                  <b class="task-title">${esc(k.t)}</b>
-                  <div class="task-meta">${esc(k.c)} · Срок: ${esc(dlT(k))}</div>
-                </div>
-                <em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em>
-              </div>
-              <div class="bar task-bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
-              <div class="task-meta">Оценка трудоёмкости: ~${est(k)} ч · Начать не позже: ${esc(p.start)}</div>
-              <div class="effort-wrap">
-                <small class="effort-caption">Оцените фактическую сложность после выполнения</small>
-                <div class="effort-scale" role="group" aria-label="Фактическая сложность">${effortBtns}</div>
-              </div>
-              <div class="task-foot">
-                <span class="mu">Сложность ${k.d.toFixed(1)} из 5</span>
-                <button type="button" class="ghost sm task-del" data-a="del-task" data-v="${k.id}">Удалить</button>
-              </div>
-            </div>`;
-        }).join('') : `<div class="card mu empty-state"><b>Заданий пока нет</b><span>Нажмите «+ Задание» или опишите работу в командной строке ИИ-помощника.</span><button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button></div>`}</div>`;
+        <div class="task-list">
+          ${list.length ? list.map(k => renderTaskCard(k)).join('') : `<div class="card mu empty-state"><b>${activeCnt ? 'Все задания выполнены' : 'Заданий пока нет'}</b><span>${activeCnt ? 'Отличная работа — активных дедлайнов не осталось.' : 'Нажмите «+ Задание» или опишите работу в командной строке ИИ-помощника.'}</span>${activeCnt ? '' : '<button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button>'}</div>`}
+        </div>
+        ${doneCnt ? `<section class="task-done-section" aria-label="Выполненные задания">
+          <div class="task-done-head"><b>Выполнено</b><span class="bd ok">${doneCnt}</span></div>
+          <div class="task-done-list">${doneList.map(k => renderTaskCard(k, true)).join('')}</div>
+        </section>` : ''}
+        <div class="att-bottom">${renderAttendanceCard()}</div>`;
     },
     nav() {
         const w = wakeInfo();
@@ -2569,7 +2984,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         return `<div class="page-head">
  <div>
    <h1>Навигация</h1>
-   <p class="mu">Маршрут до корпуса, время выхода из дома и свободные аудитории.</p>
+   <p class="mu">Маршрут до корпуса, коворкинги, учебные зоны и свободные аудитории.</p>
  </div>
 </div>
 ${renderQuietCard()}
@@ -3305,6 +3720,69 @@ const A = {
         if (inp) inp.value = v || '';
         applyQuickCommand(v);
     },
+    'ai-help'() {
+        S.aiHelpOpen = !S.aiHelpOpen;
+        render();
+    },
+    'ai-undo'() {
+        const r = S.aiResult;
+        if (!r) return;
+        if (r.kind === 'task') {
+            S.tasks = S.tasks.filter(t => String(t.id) !== String(r.id));
+        } else if (r.kind === 'event') {
+            S.ev = S.ev.filter(e => !(e.k === 'own' && String(e.id) === String(r.id)));
+            if (r.changedCampus && CAMPUSES.some(c => c.id === r.prevCampusId)) {
+                S.campusId = r.prevCampusId;
+                if (S.freeRooms && S.freeRooms.campus !== S.campusId) S.freeRooms = null;
+            }
+        }
+        S.aiResult = null;
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast('Добавление отменено');
+    },
+    'ai-open'() {
+        const r = S.aiResult;
+        if (!r) return;
+        if (r.openTab === 'cal') {
+            if (r.iso) {
+                const [y, mo, d] = r.iso.split('-').map(Number);
+                const idx = MONTHS.findIndex(m => m && m.year === y && m.month0 === mo - 1);
+                if (idx >= 0) {
+                    S.monthIdx = idx;
+                    S.selectedDayNum = d;
+                }
+            }
+            S.tab = 'cal';
+            saveLocalState();
+            render(true);
+            scrollTo(0, 0);
+            return;
+        }
+        S.tab = 'tasks';
+        saveLocalState();
+        render(true);
+        scrollTo(0, 0);
+    },
+    'zone-route'(v) {
+        const camp = CAMPUSES.find(c => c.id === v) || getCampus();
+        S.campusId = camp.id;
+        if (S.freeRooms && S.freeRooms.campus !== S.campusId) S.freeRooms = null;
+        S.freeRoomsLoading = false;
+        S.selectedRouteIdx = 0;
+        S.tab = 'nav';
+        saveLocalState();
+        render(true);
+        scrollTo(0, 0);
+        setTimeout(() => {
+            initInteractiveMap();
+            loadFreeRooms(false);
+            const ymap = document.querySelector('#ymap-frame');
+            if (ymap) ymap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 80);
+        toast(`Маршрут до корпуса: ${camp.name}`);
+    },
     'schedule-block'() {
         const sug = freeSlotSuggestion();
         if (!sug) return toast('Свободного окна не нашлось');
@@ -3336,7 +3814,8 @@ const A = {
         if (S.tab === 'nav') setTimeout(initInteractiveMap, 50);
     },
     campus(v, b) {
-        S.campusId = b.value;
+        const next = (v && CAMPUSES.some(c => c.id === v)) ? v : ((b && b.value) || S.campusId);
+        S.campusId = next;
         saveLocalState();
         if (S.freeRooms && S.freeRooms.campus !== S.campusId) S.freeRooms = null;
         S.freeRoomsLoading = false;
@@ -3486,7 +3965,20 @@ const A = {
     },
     'task-form'() {
         S.taskForm = !S.taskForm;
+        S.taskEditId = null;
         render();
+        if (S.taskForm) setTimeout(() => document.getElementById('tk-t')?.focus(), 30);
+    },
+    'task-edit'(v) {
+        const k = S.tasks.find(x => String(x.id) === String(v));
+        if (!k) return;
+        S.taskEditId = k.id;
+        S.taskForm = true;
+        render();
+        setTimeout(() => {
+            const inp = document.getElementById('tk-t');
+            if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        }, 30);
     },
     'add-task'() {
         const t = ($('#tk-t')?.value || '').trim();
@@ -3497,15 +3989,50 @@ const A = {
         const err = $('#tk-err');
         if (!t) { if (err) err.textContent = 'Введите название задания.'; return; }
         if (!date) { if (err) err.textContent = 'Выберите дату сдачи.'; return; }
-        S.tasks.push({ id: Date.now(), t, c, d, dlIso: date, dlTime: time, n: 0, lastFeedback: '' });
+        const editing = S.taskEditId ? S.tasks.find(x => String(x.id) === String(S.taskEditId)) : null;
+        if (editing) {
+            editing.t = t;
+            editing.c = c;
+            editing.d = d;
+            editing.dlIso = date;
+            editing.dlTime = time;
+            S.taskEditId = null;
+            S.taskForm = false;
+            saveLocalState();
+            persistSessionToServer();
+            render();
+            toast('Задание обновлено');
+            return;
+        }
+        S.tasks.push({ id: Date.now(), t, c, d, dlIso: date, dlTime: time, n: 0, lastFeedback: '', done: false, doneAt: 0 });
         S.taskForm = false;
         saveLocalState();
         persistSessionToServer();
         render();
         toast('Задание добавлено');
     },
+    'toggle-task'(v) {
+        const k = S.tasks.find(x => String(x.id) === String(v));
+        if (!k) return;
+        k.done = !k.done;
+        k.doneAt = k.done ? Date.now() : 0;
+        if (!k.done) k.lastFeedback = '';
+        if (S.taskEditId && String(S.taskEditId) === String(k.id)) {
+            S.taskEditId = null;
+            S.taskForm = false;
+        }
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast(k.done ? 'Задание выполнено' : 'Задание возвращено в работу');
+    },
     'del-task'(v) {
         S.tasks = S.tasks.filter(t => String(t.id) !== String(v));
+        if (S.taskEditId && String(S.taskEditId) === String(v)) {
+            S.taskEditId = null;
+            S.taskForm = false;
+        }
+        if (S.aiResult && S.aiResult.kind === 'task' && String(S.aiResult.id) === String(v)) S.aiResult = null;
         saveLocalState();
         persistSessionToServer();
         render();
@@ -3611,6 +4138,13 @@ document.addEventListener('click', e => {
         $('#headman-overlay').hidden = true;
         return;
     }
+    if (S.aiHelpOpen && !e.target.closest('.ai-help-wrap')) {
+        S.aiHelpOpen = false;
+        if (!e.target.closest('[data-a]')) {
+            render();
+            return;
+        }
+    }
     const b = e.target.closest('[data-a]');
     if (!b || b.tagName === 'SELECT' || b.type === 'checkbox') {
         if (!e.target.closest('.addr-box')) {
@@ -3686,6 +4220,12 @@ document.addEventListener('focusin', e => {
     }
 });
 
+document.addEventListener('toggle', e => {
+    if (e.target && e.target.classList && e.target.classList.contains('att-collapse')) {
+        S.attOpen = !!e.target.open;
+    }
+}, true);
+
 document.addEventListener('change', e => {
     if ((e.target.id === 'avatar-file' || e.target.id === 'reg-avatar-file') && e.target.files && e.target.files[0]) {
         const reader = new FileReader();
@@ -3710,6 +4250,10 @@ document.addEventListener('change', e => {
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+        if (S.aiHelpOpen) {
+            S.aiHelpOpen = false;
+            render();
+        }
         if (S.dayCardOpen) closeDayCard();
         if (S.notifOpen) {
             S.notifOpen = false;
