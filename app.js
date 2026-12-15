@@ -2646,7 +2646,7 @@ const V = {
         return `
         <div class="page-head">
             <div>
-                <h1>${esc(greeting)}, ${esc(firstName)}</h1>
+                <h1 class="home-greeting"><span class="greet-dot" aria-hidden="true"></span>${esc(greeting)}, ${esc(firstName)}</h1>
                 <p class="mu">Группа ${esc(S.group)} · ${td.length ? `сегодня ${td.length} ${pl(td.length, ['событие', 'события', 'событий'])}` : 'сегодня свободный день'}.</p>
             </div>
             <div class="page-actions">
@@ -2656,8 +2656,8 @@ const V = {
         </div>
 
         <div class="stats">
-            <div class="card stat stat-class"><span class="ico">${ic('cal')}</span><div><b>${todayCount}</b><span>${pl(todayCount, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
-            <div class="card stat stat-deadline"><span class="ico">${ic('tasks')}</span><div><b>${activeCnt}</b><span>${pl(activeCnt, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
+            <div class="card stat stat-class"><span class="ico">${ic('cal')}</span><div><b data-countup="${todayCount}" data-countup-key="home-today">${todayCount}</b><span>${pl(todayCount, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
+            <div class="card stat stat-deadline"><span class="ico">${ic('tasks')}</span><div><b data-countup="${activeCnt}" data-countup-key="home-active">${activeCnt}</b><span>${pl(activeCnt, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
             <div class="card stat stat-event"><span class="ico">${ic('clock')}</span><div><b>${gapTxt}</b><span>${nx && nx.dayOffset ? 'до занятия завтра' : 'до следующего занятия'}</span></div></div>
         </div>
 
@@ -2949,7 +2949,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
           </div>
           <div class="tasks-summary" aria-label="Прогресс по заданиям">
-            <span class="tasks-summary-txt"><b>${doneCnt}</b> из ${totalCnt} выполнено</span>
+            <span class="tasks-summary-txt"><b data-countup="${doneCnt}" data-countup-key="tasks-done">${doneCnt}</b> из ${totalCnt} выполнено</span>
             <span class="bar tasks-summary-bar"><i style="width:${pct}%"></i></span>
           </div>
         </div>
@@ -3153,7 +3153,7 @@ ${renderQuietCard()}
       <input type="file" id="avatar-file" accept="image/*" hidden>
     </div>
     <b style="font-size:20px; margin-top:4px;">${esc(S.userName)}</b>
-    <span class="mu" style="font-size:14px;">Группа ${esc(S.group)} · 1 курс · Серия ${STREAK_DAYS} дн.</span>
+    <span class="mu" style="font-size:14px;">Группа ${esc(S.group)} · 1 курс · <span class="streak-chip"><i aria-hidden="true"></i>Серия ${STREAK_DAYS} дн.</span></span>
  </div>
  <div class="cols">
     <div class="card">
@@ -4368,8 +4368,54 @@ function initInteractiveMap() {
     });
 }
 
+function ctPrefersReduced() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function ctDaypart(hour = new Date().getHours()) {
+    if (hour >= 5 && hour < 12) return 'morning';
+    if (hour >= 12 && hour < 18) return 'day';
+    if (hour >= 18 && hour < 23) return 'evening';
+    return 'night';
+}
+
+function ensureAmbientBg() {
+    let el = document.querySelector('.bg-ambient');
+    if (el) return el;
+    el = document.createElement('div');
+    el.className = 'bg-ambient';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<span class="bg-spot bg-spot-1"></span><span class="bg-spot bg-spot-2"></span><span class="bg-spot bg-spot-3"></span>';
+    document.body.insertBefore(el, document.body.firstChild);
+    return el;
+}
+
+const _ctCounterPrev = new Map();
+function animateCounters(root) {
+    if (!root || ctPrefersReduced()) return;
+    root.querySelectorAll('[data-countup]').forEach(el => {
+        const target = Number(el.dataset.countup) || 0;
+        const key = el.dataset.countupKey || el.dataset.countup;
+        const prev = _ctCounterPrev.has(key) ? _ctCounterPrev.get(key) : 0;
+        _ctCounterPrev.set(key, target);
+        if (prev === target) return;
+        const start = performance.now();
+        const dur = 560;
+        const tick = now => {
+            const t = Math.min(1, (now - start) / dur);
+            const eased = 1 - Math.pow(1 - t, 3);
+            el.textContent = String(Math.round(prev + (target - prev) * eased));
+            if (t < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    });
+}
+
+let _ctViewAnimated = false;
+
 function render(isTabChange = false) {
     try {
+        document.body.dataset.daypart = ctDaypart();
         syncLogos();
         syncThemeButtons();
         $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
@@ -4383,11 +4429,16 @@ function render(isTabChange = false) {
         const view = $('#view');
         view.innerHTML = V[S.tab]();
 
-        if (isTabChange) {
+        const animateView = isTabChange || !_ctViewAnimated;
+        _ctViewAnimated = true;
+        if (animateView) {
             view.classList.remove('animate-tab');
             void view.offsetWidth;
             view.classList.add('animate-tab');
+            clearTimeout(render._animTimer);
+            render._animTimer = setTimeout(() => view.classList.remove('animate-tab'), 850);
         }
+        animateCounters(view);
 
         document.querySelectorAll('.dm').forEach(d => { d.innerHTML = headmanControl(); });
         document.querySelectorAll('.mod2').forEach(c => { c.checked = S.role === 'm'; });
@@ -4549,6 +4600,25 @@ document.addEventListener('input', e => {
     }
 
     loadLocalState();
+
+    document.body.dataset.daypart = ctDaypart();
+    const ambient = ensureAmbientBg();
+    if (!ctPrefersReduced()) {
+        let ambRaf = 0, ambX = 0, ambY = 0;
+        window.addEventListener('pointermove', e => {
+            if (e.pointerType && e.pointerType !== 'mouse') return;
+            ambX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * -26;
+            ambY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * -18;
+            if (ambRaf) return;
+            ambRaf = requestAnimationFrame(() => {
+                ambRaf = 0;
+                ambient.style.transform = `translate3d(${ambX.toFixed(1)}px, ${ambY.toFixed(1)}px, 0)`;
+            });
+        }, { passive: true });
+        document.addEventListener('mouseleave', () => {
+            ambient.style.transform = 'translate3d(0, 0, 0)';
+        }, { passive: true });
+    }
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => { });

@@ -8021,19 +8021,19 @@ textarea:hover {
     color: var(--mu);
 }
 
-/* ---------- Desktop calibrated scale (1.12x), short viewport guard ---------- */
+/* ---------- Desktop calibrated scale (1.15x), short viewport guard ---------- */
 @media (min-width: 900px) {
     html {
-        zoom: 1.12;
+        zoom: 1.15;
     }
 
     #app {
-        min-height: calc(100vh / 1.12);
+        min-height: calc(100vh / 1.15);
     }
 
     aside {
-        height: calc(100vh / 1.12) !important;
-        max-height: calc(100vh / 1.12) !important;
+        height: calc(100vh / 1.15) !important;
+        max-height: calc(100vh / 1.15) !important;
     }
 
     #daycard-overlay,
@@ -8043,8 +8043,8 @@ textarea:hover {
         left: 0;
         right: auto;
         bottom: auto;
-        width: calc(100vw / 1.12);
-        height: calc(100vh / 1.12);
+        width: calc(100vw / 1.15);
+        height: calc(100vh / 1.15);
     }
 }
 
@@ -8784,5 +8784,515 @@ textarea:focus {
 
     aside {
         background: var(--sf) !important;
+    }
+}
+
+/* ==========================================================================
+   CAMPUS TIME DESIGN SYSTEM v5 — living details, accent motion with restraint
+   ========================================================================== */
+
+/* --- Live ambient background: accent spots breathe and follow pointer gently --- */
+body,
+:root[data-theme="light"] body {
+    background-image: none !important;
+}
+
+.bg-ambient {
+    position: fixed;
+    inset: -10%;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    transform: translate3d(0, 0, 0);
+    transition: transform 1s cubic-bezier(0.22, 0.8, 0.25, 1);
+    will-change: transform;
+}
+
+.bg-spot {
+    position: absolute;
+    display: block;
+    border-radius: 50%;
+    will-change: transform, opacity;
+}
+
+.bg-spot-1 {
+    width: 640px;
+    height: 500px;
+    left: 1%;
+    top: 2%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc) 15%, transparent), transparent 72%);
+    animation: ctSpotA 19s ease-in-out infinite alternate;
+}
+
+.bg-spot-2 {
+    width: 620px;
+    height: 520px;
+    right: 2%;
+    top: 8%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc2) 14%, transparent), transparent 72%);
+    animation: ctSpotB 23s ease-in-out infinite alternate;
+}
+
+.bg-spot-3 {
+    width: 680px;
+    height: 520px;
+    left: 34%;
+    bottom: 0%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc) 9%, transparent), transparent 74%);
+    animation: ctSpotC 27s ease-in-out infinite alternate;
+}
+
+:root[data-theme="light"] .bg-spot-1 {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc) 10%, transparent), transparent 72%);
+}
+
+:root[data-theme="light"] .bg-spot-2 {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc2) 9%, transparent), transparent 72%);
+}
+
+:root[data-theme="light"] .bg-spot-3 {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--acc) 7%, transparent), transparent 74%);
+}
+
+@keyframes ctSpotA {
+    0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
+    50% { transform: translate3d(34px, 22px, 0) scale(1.08); opacity: 1; }
+    100% { transform: translate3d(10px, 46px, 0) scale(0.97); opacity: 0.78; }
+}
+
+@keyframes ctSpotB {
+    0% { transform: translate3d(0, 0, 0) scale(1.02); opacity: 0.68; }
+    50% { transform: translate3d(-32px, 26px, 0) scale(0.97); opacity: 0.96; }
+    100% { transform: translate3d(-14px, -18px, 0) scale(1.06); opacity: 0.74; }
+}
+
+@keyframes ctSpotC {
+    0% { transform: translate3d(0, 0, 0) scale(0.98); opacity: 0.6; }
+    50% { transform: translate3d(26px, -24px, 0) scale(1.06); opacity: 0.88; }
+    100% { transform: translate3d(-20px, -10px, 0) scale(1); opacity: 0.64; }
+}
+
+/* --- View & list entrance animations --- */
+@keyframes ctViewFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes ctRise {
+    from { opacity: 0; transform: translateY(9px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ctPop {
+    0% { opacity: 0; transform: translateY(7px) scale(0.94); }
+    70% { opacity: 1; transform: translateY(0) scale(1.015); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ctBarX {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
+@keyframes ctBarY {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+}
+
+#view.animate-tab {
+    animation: ctViewFade 0.26s ease backwards;
+}
+
+#view.animate-tab > * {
+    animation: ctRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+#view.animate-tab > *:nth-child(2) { animation-delay: 0.04s; }
+#view.animate-tab > *:nth-child(3) { animation-delay: 0.08s; }
+#view.animate-tab > *:nth-child(4) { animation-delay: 0.12s; }
+#view.animate-tab > *:nth-child(5) { animation-delay: 0.16s; }
+
+#view.animate-tab .stats > .stat,
+#view.animate-tab .ev-list > .ev,
+#view.animate-tab .task-list > .card.task,
+#view.animate-tab .task-done-list > .card.task,
+#view.animate-tab .ai-sc-grid > .ai-sc-tile,
+#view.animate-tab .zones-grid > .zone-card,
+#view.animate-tab .growth-grid-2x2 > .stat-tile {
+    animation: ctRise 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+#view.animate-tab .stats > .stat:nth-child(2),
+#view.animate-tab .ev-list > .ev:nth-child(2),
+#view.animate-tab .task-list > .card.task:nth-child(2),
+#view.animate-tab .task-done-list > .card.task:nth-child(2),
+#view.animate-tab .ai-sc-grid > .ai-sc-tile:nth-child(2),
+#view.animate-tab .zones-grid > .zone-card:nth-child(2),
+#view.animate-tab .growth-grid-2x2 > .stat-tile:nth-child(2) { animation-delay: 0.05s; }
+
+#view.animate-tab .stats > .stat:nth-child(3),
+#view.animate-tab .ev-list > .ev:nth-child(3),
+#view.animate-tab .task-list > .card.task:nth-child(3),
+#view.animate-tab .task-done-list > .card.task:nth-child(3),
+#view.animate-tab .ai-sc-grid > .ai-sc-tile:nth-child(3),
+#view.animate-tab .zones-grid > .zone-card:nth-child(3),
+#view.animate-tab .growth-grid-2x2 > .stat-tile:nth-child(3) { animation-delay: 0.1s; }
+
+#view.animate-tab .ev-list > .ev:nth-child(4),
+#view.animate-tab .task-list > .card.task:nth-child(4),
+#view.animate-tab .task-done-list > .card.task:nth-child(4),
+#view.animate-tab .ai-sc-grid > .ai-sc-tile:nth-child(4),
+#view.animate-tab .zones-grid > .zone-card:nth-child(4),
+#view.animate-tab .growth-grid-2x2 > .stat-tile:nth-child(4) { animation-delay: 0.15s; }
+
+#view.animate-tab .ev-list > .ev:nth-child(5),
+#view.animate-tab .task-list > .card.task:nth-child(5),
+#view.animate-tab .task-done-list > .card.task:nth-child(5),
+#view.animate-tab .zones-grid > .zone-card:nth-child(5) { animation-delay: 0.2s; }
+
+#view.animate-tab .ev-list > .ev:nth-child(6),
+#view.animate-tab .task-list > .card.task:nth-child(6),
+#view.animate-tab .zones-grid > .zone-card:nth-child(6) { animation-delay: 0.24s; }
+
+/* Progress bars grow in on tab change */
+#view.animate-tab .tasks-summary-bar i,
+#view.animate-tab .task-bar i {
+    transform-origin: left center;
+    animation: ctBarX 0.65s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+#view.animate-tab .lbar-track i {
+    transform-origin: center bottom;
+    animation: ctBarY 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* --- Tactile hover & press feedback --- */
+.stat {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+.stat:hover {
+    transform: translateY(-2px);
+}
+
+.stat .ico {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease;
+}
+
+.stat:hover .ico {
+    transform: translateY(-2px) scale(1.04);
+}
+
+.ev {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.ev:hover {
+    transform: translateY(-1px);
+}
+
+.dl {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease;
+}
+
+.dl:hover {
+    transform: translateY(-1px);
+}
+
+.card.task:hover {
+    transform: translateY(-2px);
+}
+
+.zone-card {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+.zone-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--zone-c, var(--acc)) 42%, var(--ln));
+}
+
+.ai-sc-tile {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.ai-sc-tile:hover {
+    transform: translateY(-2px);
+}
+
+.ai-sc-ico {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, color 0.18s ease;
+}
+
+.ai-sc-tile.on .ai-sc-ico,
+.ai-sc-tile:hover .ai-sc-ico {
+    transform: scale(1.06);
+}
+
+.chip {
+    transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.chip:hover {
+    transform: translateY(-1px);
+}
+
+.chip:active {
+    transform: scale(0.96);
+}
+
+.btn {
+    transition: transform 0.15s ease, filter 0.18s ease;
+}
+
+.btn:hover {
+    transform: translateY(-1px);
+}
+
+.ghost {
+    transition: transform 0.15s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.ghost:hover {
+    transform: translateY(-1px);
+}
+
+.btn:active,
+.ghost:active {
+    transform: translateY(0) scale(0.97);
+}
+
+.icon-btn {
+    transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, color 0.15s ease;
+}
+
+.icon-btn:hover {
+    transform: translateY(-1px);
+}
+
+.icon-btn:active {
+    transform: scale(0.92);
+}
+
+#nav button,
+#nav button svg {
+    transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#nav button:hover svg {
+    transform: scale(1.08);
+}
+
+#nav button:active svg {
+    transform: scale(0.9);
+}
+
+.mode-btn {
+    transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
+}
+
+.mode-btn:hover {
+    color: var(--tx);
+}
+
+.mode-btn:active {
+    transform: scale(0.95);
+}
+
+.effort-btn,
+.campus-chip,
+.theme-preset-btn,
+.swatch-circle {
+    transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.effort-btn:hover,
+.campus-chip:hover,
+.theme-preset-btn:hover {
+    transform: translateY(-1px);
+}
+
+.swatch-circle:hover {
+    transform: scale(1.08);
+}
+
+.effort-btn:active,
+.campus-chip:active,
+.theme-preset-btn:active,
+.swatch-circle:active {
+    transform: scale(0.94);
+}
+
+.att-summary .att-chevron {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+}
+
+.att-summary:hover .att-chevron {
+    color: var(--acc);
+}
+
+/* --- Live UI accents: urgent deadlines, notification dot, zone status --- */
+@keyframes ctPulseOpacity {
+    0%, 100% { opacity: 0.58; }
+    50% { opacity: 1; }
+}
+
+@keyframes ctBadgePulse {
+    0%, 100% { opacity: 0.84; }
+    50% { opacity: 1; }
+}
+
+@keyframes ctDotPulse {
+    0%, 100% { transform: scale(0.86); opacity: 0.62; }
+    50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes ctGreetPulse {
+    0%, 100% { transform: scale(1); opacity: 0.7; }
+    50% { transform: scale(1.28); opacity: 1; }
+}
+
+.card.task.overdue::before {
+    animation: ctPulseOpacity 2s ease-in-out infinite;
+}
+
+.card.task.overdue .bd.w {
+    animation: ctBadgePulse 2s ease-in-out infinite;
+}
+
+.card.task.overdue .task-bar i {
+    animation: ctBadgePulse 2s ease-in-out infinite;
+}
+
+.icon-btn .dot {
+    animation: ctDotPulse 2.4s ease-in-out infinite;
+}
+
+.zone-status.open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.zone-status.open::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+    animation: ctDotPulse 2.2s ease-in-out infinite;
+}
+
+/* --- Mood details: time-of-day greeting, streak chip, 3D sticker life --- */
+.home-greeting .greet-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--acc);
+    margin-right: 10px;
+    margin-top: -2px;
+    vertical-align: middle;
+    animation: ctGreetPulse 2.6s ease-in-out infinite;
+}
+
+body[data-daypart="morning"] .greet-dot { animation-duration: 2.2s; }
+body[data-daypart="day"] .greet-dot { animation-duration: 3s; }
+body[data-daypart="evening"] .greet-dot { animation-duration: 3.8s; }
+body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72; }
+
+.streak-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--acc) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--acc) 26%, transparent);
+    color: var(--acc);
+    font-weight: 600;
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.streak-chip i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--acc);
+    flex: none;
+    animation: ctDotPulse 2.6s ease-in-out infinite;
+}
+
+@keyframes ctStickerFloat {
+    0%, 100% { transform: rotate(-8deg) translateY(0); }
+    50% { transform: rotate(-5deg) translateY(-3px); }
+}
+
+.reward-sticker svg {
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: ctStickerFloat 6s ease-in-out infinite;
+}
+
+.reward-tile:nth-child(2n) .reward-sticker svg { animation-delay: -2s; }
+.reward-tile:nth-child(3n) .reward-sticker svg { animation-delay: -4s; }
+
+.reward-tile:hover .reward-sticker svg,
+.reward-tile:focus-visible .reward-sticker svg {
+    animation: none;
+    transform: rotate(-5deg) translateY(-2px) scale(1.05);
+}
+
+#view.animate-tab .rewards-grid > .reward-tile,
+.modal-rewards-grid > .reward-tile {
+    animation: ctPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+#view.animate-tab .rewards-grid > .reward-tile:nth-child(2),
+.modal-rewards-grid > .reward-tile:nth-child(2) { animation-delay: 0.05s; }
+
+#view.animate-tab .rewards-grid > .reward-tile:nth-child(3),
+.modal-rewards-grid > .reward-tile:nth-child(3) { animation-delay: 0.1s; }
+
+#view.animate-tab .rewards-grid > .reward-tile:nth-child(4),
+.modal-rewards-grid > .reward-tile:nth-child(4) { animation-delay: 0.15s; }
+
+.modal-rewards-grid > .reward-tile:nth-child(5) { animation-delay: 0.2s; }
+.modal-rewards-grid > .reward-tile:nth-child(6) { animation-delay: 0.25s; }
+
+@media (prefers-reduced-motion: reduce) {
+    .bg-ambient,
+    .bg-spot,
+    #view.animate-tab,
+    #view.animate-tab > *,
+    #view.animate-tab .stats > .stat,
+    #view.animate-tab .ev-list > .ev,
+    #view.animate-tab .task-list > .card.task,
+    #view.animate-tab .task-done-list > .card.task,
+    #view.animate-tab .ai-sc-grid > .ai-sc-tile,
+    #view.animate-tab .zones-grid > .zone-card,
+    #view.animate-tab .growth-grid-2x2 > .stat-tile,
+    #view.animate-tab .tasks-summary-bar i,
+    #view.animate-tab .task-bar i,
+    #view.animate-tab .lbar-track i,
+    #view.animate-tab .rewards-grid > .reward-tile,
+    .modal-rewards-grid > .reward-tile,
+    .card.task.overdue::before,
+    .card.task.overdue .bd.w,
+    .card.task.overdue .task-bar i,
+    .icon-btn .dot,
+    .zone-status.open::before,
+    .home-greeting .greet-dot,
+    .streak-chip i,
+    .reward-sticker svg {
+        animation: none !important;
+    }
+
+    .bg-ambient,
+    .bg-spot {
+        transform: none !important;
+        transition: none !important;
     }
 }
