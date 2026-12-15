@@ -137,10 +137,10 @@ function applyTheme(themeName) {
 function applyAccent(hex) {
     if (!hex) return;
     document.documentElement.style.setProperty('--acc', hex);
-    document.documentElement.style.setProperty('--acc2', `color-mix(in srgb, ${hex} 62%, #6366F1)`);
+    document.documentElement.style.setProperty('--acc2', hex);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', hex);
-    try { localStorage.setItem('campustime_accent', hex); } catch (_) { }
+    try { localStorage.setItem('campustime_accent_v2', hex); } catch (_) { }
 }
 
 function syncThemeButtons() {
@@ -374,6 +374,14 @@ const S = {
     baseStudyDays: {},
     remoteSessionDays: {},
     remoteTeacherDays: {},
+    scheduleMeta: {},
+    sessionLoading: false,
+    attendance: {},
+    freeRooms: null,
+    freeRoomsLoading: false,
+    freeRoomsTimer: null,
+    dayCardOpen: false,
+    dayCardTimer: null,
     ev: [],
     sessionEv: [],
     taskForm: false,
@@ -417,7 +425,8 @@ function saveLocalState() {
             subjectMultipliers: S.subjectMultipliers,
             notifs: S.notifs,
             ev: S.ev.filter(e => e && e.k === 'own'),
-            tasks: S.tasks
+            tasks: S.tasks,
+            attendance: S.attendance
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
     } catch (_) { }
@@ -447,6 +456,12 @@ function loadLocalState() {
         }
         if (Array.isArray(p.ev)) S.ev = p.ev.filter(e => e && e.k === 'own');
         if (Array.isArray(p.tasks)) S.tasks = p.tasks.filter(t => t && t.t && t.dlIso);
+        if (p.attendance && typeof p.attendance === 'object' && !Array.isArray(p.attendance)) {
+            S.attendance = {};
+            Object.entries(p.attendance).forEach(([k, v]) => {
+                if (v === 'p' || v === 'm') S.attendance[k] = v;
+            });
+        }
         S.avatarUrl = avatarFor(S.userName, S.group);
     } catch (_) { }
 }
@@ -486,7 +501,8 @@ async function persistSessionToServer() {
                     taskSort: S.taskSort,
                     subjectMultipliers: S.subjectMultipliers,
                     tasks: S.tasks,
-                    customEvents: S.ev.filter(e => e.k === 'own')
+                    customEvents: S.ev.filter(e => e.k === 'own'),
+                    attendance: S.attendance
                 }
             })
         });
@@ -795,13 +811,13 @@ function uniEventsForIso(iso) {
             s: '',
             e: '',
             t: u.title || 'Мероприятие',
-            r: u.source || 'Внеучебка · Мосполитех',
+            r: u.source || 'Мосполитех',
             k: 'uni',
             st: '',
             rep: '',
             w: 0,
             dateIso: iso,
-            ty: 'Внеучебка',
+            ty: 'Внеучебное мероприятие',
             desc: u.text || '',
             url: u.url || '',
             img: u.image || ''
@@ -1004,7 +1020,14 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
             if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
             else if (mode === 'teacher') S.remoteTeacherDays = { ...S.remoteTeacherDays, ...data.days };
             else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
+            S.scheduleMeta = S.scheduleMeta || {};
+            S.scheduleMeta[mode] = {
+                from: data.from || dateParam,
+                to: data.to || dateParam,
+                group: data.group || grp
+            };
         }
+        if (mode === 'session') S.sessionLoading = false;
         if (mode === 'study') {
             S.ev = S.ev.filter(e => e.k === 'own');
             if (groupChanged) loadBaseSchedule(grp);
@@ -1012,7 +1035,9 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
         if (grp && mode !== 'teacher') S.group = grp;
         render();
         return;
-    } catch (_) { }
+    } catch (_) {
+        if (mode === 'session') S.sessionLoading = false;
+    }
 
     render();
 }
@@ -1196,7 +1221,8 @@ function remoteItemToEvent(item, iso, idx) {
         rep: '',
         w: 0,
         dateIso: iso,
-        ty: item.type || ''
+        ty: item.type || '',
+        teachers: Array.isArray(item.teachers) ? item.teachers : []
     };
 }
 
@@ -1230,11 +1256,32 @@ const headmanControl = () => `
   ${S.role === 'm' ? `<button type="button" class="ghost" data-a="open-headman" style="justify-self:start; margin-top:4px;">Открыть панель старосты</button>` : ''}
 `;
 
+function typeLabel(ty) {
+    const t = String(ty || '').trim();
+    const low = t.toLowerCase();
+    if (/exam|экзам/.test(low)) return 'Экзамен';
+    if (/test|зач[её]т/.test(low)) return 'Зачёт';
+    if (/lab|лаб/.test(low)) return 'Лабораторная работа';
+    if (/lect|лекц/.test(low)) return 'Лекция';
+    if (/pract|практ|семин/.test(low)) return 'Практика';
+    if (/курс/.test(low)) return 'Курсовая работа';
+    return t;
+}
+const isExamEvent = x => /exam|test|экзам|зач[её]т/i.test(`${x.ty || ''} ${x.t || ''}`);
+const isLabEvent = x => /лаб/i.test(`${x.ty || ''} ${x.t || ''}`);
+const evCat = x => (x.k === 'own' || x.k === 'uni')
+    ? 'cat-event'
+    : isExamEvent(x)
+        ? 'cat-exam'
+        : isLabEvent(x)
+            ? 'cat-lab'
+            : 'cat-class';
+
 const evH = (x, hl) => {
     if (x.k === 'uni') {
-        return `<li class="ev uni">
+        return `<li class="ev uni cat-event">
           <div class="b">
-            <div class="ev-uni-head"><b>${esc(x.t)}</b><em class="bd uni-bd">Внеучебка</em></div>
+            <div class="ev-uni-head"><b>${esc(x.t)}</b><em class="bd cat-event">Внеучебное мероприятие</em></div>
             <div class="ev-uni-text">${esc(x.desc || 'Мероприятие Московского Политеха')}</div>
             <div class="ev-uni-foot">
               <span class="mu">${esc(x.r || 'Мосполитех')}</span>
@@ -1243,7 +1290,9 @@ const evH = (x, hl) => {
           </div>
         </li>`;
     }
-    return `<li class="ev ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${x.ty ? `<em class="bd ${/лаб/i.test(x.ty) ? 'w' : ''}">${esc(x.ty)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+    const cat = evCat(x);
+    const typeText = x.ty ? typeLabel(x.ty) : '';
+    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div class="ev-meta">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd cat-event">Личное событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 };
 
 function wakeInfo() {
@@ -1393,8 +1442,8 @@ function buildSmartAiRecommendation() {
     }
 
     let rationale = `Срок сдачи ${dlT(top).toLowerCase()}, трудоёмкость ~${estHours} ч (коэффициент предмета ${coeff.toFixed(2)}×).`;
-    if (top.lastFeedback === 'harder') rationale += ' Оценка увеличена после отзыва «Было сложнее».';
-    else if (top.lastFeedback === 'easier') rationale += ' Оценка снижена после отзыва «Было легче».';
+    if (top.lastFeedback === 'hard') rationale += ' Оценка повышена после оценки «Сложно».';
+    else if (top.lastFeedback === 'easy') rationale += ' Оценка понижена после оценки «Легко».';
 
     return { top, p, estHours, coeff, freeDayName, rationale };
 }
@@ -1490,7 +1539,7 @@ function parseQuickCommand(raw) {
 
 function applyQuickCommand(raw) {
     const res = parseQuickCommand(raw);
-    if (!res) return toast('Напишите команду, например: «Лаба по C++ в пятницу сложная»');
+    if (!res) return toast('Напишите команду, например: «Лабораторная работа по программированию в пятницу»');
     if (res.type === 'task') {
         S.tasks.push(res.task);
         S.aiScenario = 'tasks';
@@ -1574,11 +1623,577 @@ function getAiScenarioInsight(code) {
     }
     return {
         title: `Подъём в ${fmt(w.up)} · Выход в ${fmt(w.dep)}`,
-        text: `Завтра первая пара — «${w.p.t}» в ${w.p.s}. С учётом дороги (${w.minsWay} мин) и утреннего резерва (${w.res} мин) выходить нужно в ${fmt(w.dep)}, а вставать в ${fmt(w.up)}.`,
+        text: `Завтра первое занятие — «${w.p.t}» в ${w.p.s}. С учётом дороги (${w.minsWay} мин) и утреннего резерва (${w.res} мин) выходить нужно в ${fmt(w.dep)}, а вставать в ${fmt(w.up)}.`,
         src: [cp, 'Авторасчёт маршрута'],
         conf: off ? 64 : 93,
         act: ['alarm', fmt(w.up), `Поставить напоминание на ${fmt(w.up)}`]
     };
+}
+
+const parseIsoDate = iso => {
+    const [y, m, d] = String(iso || '').split('-').map(Number);
+    return new Date(y || 1970, (m || 1) - 1, d || 1);
+};
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const fmtDayMonth = iso => {
+    const d = parseIsoDate(iso);
+    return `${d.getDate()} ${RU_MONTHS_GEN[d.getMonth()]}`;
+};
+const fullDateLabel = iso => {
+    const d = parseIsoDate(iso);
+    return `${d.getDate()} ${RU_MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`;
+};
+const capFirst = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
+
+const FB_KEYS = ['easy', 'norm', 'hard', 'xhard'];
+const FB_LABELS = { easy: 'Легко', norm: 'Норма', hard: 'Сложно', xhard: 'Очень сложно' };
+const fbKey = v => {
+    if (FB_KEYS.includes(v)) return v;
+    if (v === 'easier') return 'easy';
+    if (v === 'harder') return 'hard';
+    if (v === 'expected') return 'norm';
+    return '';
+};
+const FB_DELTA = { easy: -0.6, norm: 0, hard: 0.5, xhard: 1.0 };
+const FB_SUBJ_DELTA = { easy: -0.03, norm: 0, hard: 0.03, xhard: 0.06 };
+
+function attSubjects() {
+    const map = new Map();
+    const seen = new Set();
+    [S.baseStudyDays || {}, S.remoteStudyDays || {}].forEach(src => {
+        Object.keys(src).forEach(iso => {
+            (src[iso] || []).forEach(item => {
+                if (!item || !item.subject) return;
+                const parts = String(item.time || '').split('-');
+                const s = (parts[0] || '').trim();
+                const e = (parts[1] || '').trim();
+                const key = `${iso}|${item.subject}|${s}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                if (!map.has(item.subject)) map.set(item.subject, { subject: item.subject, lessons: [] });
+                map.get(item.subject).lessons.push({
+                    key, iso, s, e,
+                    type: item.type || '',
+                    room: Array.isArray(item.audience) ? item.audience.join(', ') : ''
+                });
+            });
+        });
+    });
+    return Array.from(map.values()).map(g => {
+        g.lessons.sort((a, b) => a.iso.localeCompare(b.iso) || a.s.localeCompare(b.s));
+        g.total = g.lessons.length;
+        g.present = g.lessons.filter(l => S.attendance[l.key] === 'p').length;
+        g.missed = g.lessons.filter(l => S.attendance[l.key] === 'm').length;
+        g.marked = g.present + g.missed;
+        return g;
+    }).sort((a, b) => b.total - a.total || a.subject.localeCompare(b.subject, 'ru'));
+}
+
+function attMark(subject, status) {
+    const group = attSubjects().find(g => g.subject === subject);
+    if (!group) return toast('Предмет не найден в расписании');
+    const next = group.lessons.find(l => !S.attendance[l.key]);
+    if (!next) return toast('Все занятия по предмету уже отмечены');
+    S.attendance[next.key] = status === 'm' ? 'm' : 'p';
+    saveLocalState();
+    persistSessionToServer();
+    render();
+    toast(`${subject}: ${status === 'm' ? 'пропуск' : 'посещение'} · ${fmtDayMonth(next.iso)}, ${next.s}`);
+}
+
+function attWarning(total, missed) {
+    const required = Math.ceil(total * 0.75);
+    const allowed = total - required;
+    const safe = allowed - missed;
+    if (missed > allowed) {
+        return { danger: true, text: `Порог допуска превышен: пропущено ${missed} из ${total} занятий, допустимо ${allowed} (75%).` };
+    }
+    if (allowed === 0) {
+        return { danger: false, text: `Допустимых пропусков нет: порог 75% требует посетить все ${total} ${pl(total, ['занятие', 'занятия', 'занятий'])}.` };
+    }
+    if (safe === 0) {
+        return { danger: true, text: 'Порог допуска (75%) на границе: безопасных пропусков не осталось.' };
+    }
+    return {
+        danger: false,
+        text: `Остал${safe === 1 ? 'ся' : 'ось'} ${safe} безопасн${safe === 1 ? 'ый' : 'ых'} пропуск${safe === 1 ? '' : 'ов'} до порога допуска к зачёту (75%).`
+    };
+}
+
+function renderAttendanceCard() {
+    const subjects = attSubjects();
+    if (!subjects.length) {
+        return `<div class="card att-card">
+          <div class="att-head"><div><span class="kicker">Посещаемость</span><h2>Допуск к зачёту</h2></div><span class="bd">Порог 75%</span></div>
+          <p class="mu att-empty">Расписание группы ещё не загружено — посещаемость появится автоматически после его загрузки.</p>
+        </div>`;
+    }
+    return `<div class="card att-card">
+      <div class="att-head">
+        <div><span class="kicker">Посещаемость</span><h2>Допуск к зачёту</h2><p class="mu">Отмечайте занятие в один клик. Порог допуска — 75%.</p></div>
+        <span class="bd">Порог 75%</span>
+      </div>
+      <div class="att-list">
+        ${subjects.map(g => {
+            const pct = g.total ? Math.round((g.present / g.total) * 100) : 0;
+            const warn = attWarning(g.total, g.missed);
+            const next = g.lessons.find(l => !S.attendance[l.key]);
+            const enc = encodeURIComponent(g.subject);
+            return `<div class="att-row">
+              <div class="att-row-head">
+                <b>${esc(g.subject)}</b>
+                <span>${g.present} из ${g.total} занятий · ${pct}%</span>
+              </div>
+              <div class="bar att-bar"><i style="width:${pct}%"></i></div>
+              <div class="att-foot">
+                <span class="att-warn ${warn.danger ? 'danger' : ''}">${esc(warn.text)}</span>
+                <div class="att-actions">
+                  <button type="button" class="ghost att-btn" data-a="att-mark" data-v="${enc}:p" ${next ? '' : 'disabled'}>Посещено</button>
+                  <button type="button" class="ghost att-btn" data-a="att-mark" data-v="${enc}:m" ${next ? '' : 'disabled'}>Пропуск</button>
+                </div>
+              </div>
+              ${next ? `<small class="att-next mu">Следующее для отметки: ${esc(fmtDayMonth(next.iso))}, ${esc(next.s)}–${esc(next.e)}${next.room ? ` · ${esc(next.room)}` : ''}</small>` : '<small class="att-next mu">Все занятия в загруженном расписании отмечены.</small>'}
+            </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function sessionPlan() {
+    const raw = S.remoteSessionDays || {};
+    const exams = [];
+    Object.keys(raw).sort().forEach(iso => {
+        if (iso < TODAY_ISO) return;
+        (raw[iso] || []).forEach(item => {
+            const parts = String(item.time || '').split('-');
+            exams.push({
+                iso,
+                s: (parts[0] || '').trim(),
+                e: (parts[1] || '').trim(),
+                subject: item.subject || 'Аттестация',
+                type: typeLabel(item.type) || 'Аттестация',
+                room: Array.isArray(item.audience) ? item.audience.join(', ') : ''
+            });
+        });
+    });
+    exams.sort((a, b) => a.iso.localeCompare(b.iso) || a.s.localeCompare(b.s));
+    const dates = Array.from(new Set(exams.map(e => e.iso))).sort();
+    const windows = [];
+    for (let i = 0; i < dates.length - 1; i++) {
+        const startIso = isoOfDate(addDays(parseIsoDate(dates[i]), 1));
+        const endIso = isoOfDate(addDays(parseIsoDate(dates[i + 1]), -1));
+        const days = Math.round((parseIsoDate(endIso) - parseIsoDate(startIso)) / 86400000) + 1;
+        if (days >= 2) windows.push({ startIso, endIso, days, afterExam: dates[i], beforeExam: dates[i + 1] });
+    }
+    const lastExam = dates[dates.length - 1] || '';
+    const meta = (S.scheduleMeta && S.scheduleMeta.session) || {};
+    if (lastExam && meta.to) {
+        const startIso = isoOfDate(addDays(parseIsoDate(lastExam), 1));
+        if (startIso <= meta.to) {
+            const days = Math.round((parseIsoDate(meta.to) - parseIsoDate(startIso)) / 86400000) + 1;
+            if (days >= 2) windows.push({ startIso, endIso: meta.to, days, afterLast: true });
+        }
+    }
+    windows.sort((a, b) => b.days - a.days || a.startIso.localeCompare(b.startIso));
+    return { exams, dates, windows, best: windows[0] || null, lastExam, horizonTo: meta.to || '' };
+}
+
+function renderSessionPlanner() {
+    if (S.sessionLoading && !Object.keys(S.remoteSessionDays || {}).length) {
+        return `<div class="card session-card">
+          <div class="session-head"><div><span class="kicker">Планировщик сессии</span><h2>Загружаем расписание сессии…</h2></div></div>
+        </div>`;
+    }
+    const plan = sessionPlan();
+    if (!plan.exams.length) {
+        return `<div class="card session-card">
+          <div class="session-head"><div><span class="kicker">Планировщик сессии</span><h2>Аттестации не найдены</h2><p class="mu">В расписании сессии вашей группы нет экзаменов и зачётов на ближайший период.</p></div></div>
+        </div>`;
+    }
+    const best = plan.best;
+    const lastLabel = plan.lastExam ? fmtDayMonth(plan.lastExam) : '—';
+    return `<div class="card session-card">
+      <div class="session-head">
+        <div>
+          <span class="kicker">Планировщик сессии</span>
+          <h2>${best ? `Свободное окно для поездки домой: с ${esc(fmtDayMonth(best.startIso))} по ${esc(fmtDayMonth(best.endIso))} (${best.days} ${pl(best.days, ['день', 'дня', 'дней'])} без экзаменов)` : 'Свободных интервалов для поездки нет'}</h2>
+          <p class="mu">${best ? `Начало окна: ${DAYS_SHORT[(parseIsoDate(best.startIso).getDay() + 6) % 7]}, ${esc(fmtDayMonth(best.startIso))}` : 'Между аттестациями нет интервалов от двух дней'} · Последний экзамен: ${esc(lastLabel)} · Всего аттестаций: ${plan.exams.length}</p>
+        </div>
+        <div class="session-actions">
+          ${best ? `<button type="button" class="btn sm" data-a="export-window" data-v="${best.startIso}|${best.endIso}|${best.days}">Экспортировать даты (.ics)</button>` : ''}
+          ${best ? `<button type="button" class="ghost" data-a="show-window" data-v="${best.startIso}">Показать в календаре</button>` : ''}
+        </div>
+      </div>
+      ${plan.windows.length > 1 ? `<div class="session-windows">${plan.windows.slice(0, 4).map((w, i) => `<div class="session-win ${i === 0 ? 'best' : ''}"><b>${esc(fmtDayMonth(w.startIso))} — ${esc(fmtDayMonth(w.endIso))}</b><span>${w.days} ${pl(w.days, ['день', 'дня', 'дней'])}</span></div>`).join('')}</div>` : ''}
+    </div>`;
+}
+
+function icsEsc(s) {
+    return String(s ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\r?\n/g, '\\n')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,');
+}
+function icsFold(line) {
+    const enc = new TextEncoder();
+    const out = [];
+    let cur = '';
+    let bytes = 0;
+    for (const ch of String(line)) {
+        const b = enc.encode(ch).length;
+        if (bytes + b > 73) {
+            out.push(cur);
+            cur = ' ' + ch;
+            bytes = 1 + b;
+        } else {
+            cur += ch;
+            bytes += b;
+        }
+    }
+    out.push(cur);
+    return out.join('\r\n');
+}
+const icsUtcStamp = (d = new Date()) => `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}Z`;
+const icsLocalStamp = (iso, hm) => `${String(iso).replace(/-/g, '')}T${String(hm || '00:00').replace(':', '')}00`;
+const ICS_TZ = [
+    'BEGIN:VTIMEZONE',
+    'TZID:Europe/Moscow',
+    'BEGIN:STANDARD',
+    'DTSTART:19700101T000000',
+    'TZOFFSETFROM:+0300',
+    'TZOFFSETTO:+0300',
+    'TZNAME:MSK',
+    'END:STANDARD',
+    'END:VTIMEZONE'
+];
+function campusForRoom(room) {
+    const r = String(room || '').toLowerCase().replace(/^ауд\.?\s*/i, '').replace(/\s+/g, '');
+    if (/^ав|автозавод/.test(r)) return CAMPUSES.find(c => c.id === 'av') || CAMPUSES[0];
+    if (/^пр|пряниш/.test(r)) return CAMPUSES.find(c => c.id === 'pr') || CAMPUSES[0];
+    if (/^пк|корчагин/.test(r)) return CAMPUSES.find(c => c.id === 'pk') || CAMPUSES[0];
+    if (/^мк|михалков/.test(r)) return CAMPUSES.find(c => c.id === 'mk') || CAMPUSES[0];
+    return CAMPUSES.find(c => c.id === 'bs') || CAMPUSES[0];
+}
+
+function buildScheduleIcs(days = 7) {
+    const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//CampusTime//Moscow Polytech//RU',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'X-WR-CALNAME:CampusTime — занятия',
+        'X-WR-TIMEZONE:Europe/Moscow',
+        ...ICS_TZ
+    ];
+    const now = new Date();
+    const stamp = icsUtcStamp(now);
+    const travel = travelMins();
+    let count = 0;
+    for (let off = 0; off < days; off++) {
+        const iso = isoOfDate(addDays(now, off));
+        dayPairsForIso(iso).forEach((p, idx) => {
+            const startAbs = mins(p.s);
+            const depAbs = startAbs - travel;
+            const roomRaw = String(p.r || '').replace(/^ауд\.?\s*/i, '').trim();
+            const campus = campusForRoom(roomRaw || p.r);
+            const location = `${roomRaw ? `аудитория ${roomRaw}, ` : ''}${campus.name}, ${campus.addr}`;
+            const summary = `${p.t}${p.ty ? ` — ${typeLabel(p.ty)}` : ''}`;
+            const descParts = [];
+            if (p.ty) descParts.push(`Тип: ${typeLabel(p.ty)}`);
+            if (Array.isArray(p.teachers) && p.teachers.length) descParts.push(`Преподаватель: ${p.teachers.join(', ')}`);
+            descParts.push(`Выход из дома: ${fmt(depAbs)}`);
+            descParts.push(`Дорога с запасом: ${travel} мин`);
+            lines.push(
+                'BEGIN:VEVENT',
+                `UID:ct-${iso}-${idx}-${Math.abs(startAbs)}@campustime`,
+                `DTSTAMP:${stamp}`,
+                `DTSTART;TZID=Europe/Moscow:${icsLocalStamp(iso, p.s)}`,
+                `DTEND;TZID=Europe/Moscow:${icsLocalStamp(iso, p.e)}`,
+                `SUMMARY:${icsEsc(summary)}`,
+                `LOCATION:${icsEsc(location)}`,
+                `DESCRIPTION:${icsEsc(descParts.join('\n'))}`,
+                'BEGIN:VALARM',
+                'ACTION:DISPLAY',
+                `DESCRIPTION:${icsEsc(`Выход из дома в ${fmt(depAbs)} — пора собираться`)}`,
+                `TRIGGER:-PT${travel + 45}M`,
+                'END:VALARM',
+                'END:VEVENT'
+            );
+            count++;
+        });
+    }
+    lines.push('END:VCALENDAR');
+    return { ics: lines.map(icsFold).join('\r\n') + '\r\n', count };
+}
+
+function buildWindowIcs(startIso, endIso) {
+    const stamp = icsUtcStamp(new Date());
+    const endExclusive = isoOfDate(addDays(parseIsoDate(endIso), 1));
+    const startDate = String(startIso).replace(/-/g, '');
+    const endDate = String(endExclusive).replace(/-/g, '');
+    const days = Math.round((parseIsoDate(endIso) - parseIsoDate(startIso)) / 86400000) + 1;
+    const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//CampusTime//Moscow Polytech//RU',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VEVENT',
+        `UID:ct-window-${startDate}-${endDate}@campustime`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${startDate}`,
+        `DTEND;VALUE=DATE:${endDate}`,
+        `SUMMARY:${icsEsc('Свободное окно для поездки домой')}`,
+        `DESCRIPTION:${icsEsc(`${days} ${pl(days, ['день', 'дня', 'дней'])} без экзаменов: с ${fmtDayMonth(startIso)} по ${fmtDayMonth(endIso)}`)}`,
+        'END:VEVENT',
+        'END:VCALENDAR'
+    ];
+    return lines.map(icsFold).join('\r\n') + '\r\n';
+}
+
+function downloadFile(filename, content, mime) {
+    try {
+        const blob = new Blob([content], { type: mime || 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (_) {
+        toast('Не удалось сохранить файл');
+    }
+}
+
+const DAYS_FULL = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+const formatCountdown = m => {
+    const v = Math.max(0, Math.round(m));
+    return v >= 60 ? `${Math.floor(v / 60)} ч ${pad2(v % 60)} мин` : `${v} мин`;
+};
+function dayCardState(now = new Date()) {
+    const nowM = now.getHours() * 60 + now.getMinutes();
+    const list = dayPairsForIso(TODAY_ISO);
+    return {
+        list,
+        nowM,
+        current: list.find(p => mins(p.s) <= nowM && mins(p.e) > nowM),
+        next: list.find(p => mins(p.s) > nowM)
+    };
+}
+function renderDayCard() {
+    const box = $('#daycard');
+    if (!box) return;
+    const now = new Date();
+    const st = dayCardState(now);
+    const w = wakeInfo();
+    const travel = travelMins();
+    const dateTitle = `${DAYS_FULL[now.getDay()]}, ${now.getDate()} ${RU_MONTHS_GEN[now.getMonth()]}`;
+    let statusMain = '';
+    let statusSub = '';
+    if (st.current) {
+        statusMain = 'Сейчас идёт';
+        statusSub = `${st.current.t} · до ${st.current.e}`;
+    } else if (st.next) {
+        statusMain = `До занятия ${formatCountdown(mins(st.next.s) - st.nowM)}`;
+        statusSub = `${st.next.t} · ${st.next.r || 'аудитория уточняется'}`;
+    } else if (st.list.length) {
+        statusMain = 'Занятия завершены';
+        statusSub = w ? `Завтра первое занятие в ${w.p.s} · ${w.p.t}` : 'Завтра занятий нет';
+    } else {
+        statusMain = 'Сегодня занятий нет';
+        statusSub = w ? `Завтра первое занятие в ${w.p.s} · ${w.p.t}` : 'Завтра занятий тоже нет';
+    }
+    const exitTime = st.next ? fmt(mins(st.next.s) - travel) : (w ? fmt(w.dep) : '');
+    box.innerHTML = `
+      <div class="dc-top">
+        <div class="dc-who"><span class="dc-date">${esc(dateTitle)}</span><span class="dc-group">Группа ${esc(S.group)}</span></div>
+        <button type="button" class="dc-close" data-a="close-day-card" aria-label="Закрыть карточку дня">✕</button>
+      </div>
+      <div class="dc-hero">
+        <div class="dc-clock" data-dc-clock>${hhmmNow(now)}</div>
+        <div class="dc-status"><b>${esc(statusMain)}</b><span>${esc(statusSub)}</span></div>
+        ${exitTime ? `<div class="dc-exit">${st.next ? 'Выход из дома' : 'Выход завтра'}: <b>${exitTime}</b> · дорога ${travel} мин</div>` : ''}
+      </div>
+      <div class="dc-list">
+        ${st.list.length ? st.list.map(p => {
+            const cat = evCat({ ...p, k: 'pair' });
+            const isCur = st.current && p === st.current;
+            const isNext = st.next && p === st.next;
+            return `<div class="dc-row ${isCur ? 'now' : ''} ${isNext ? 'next' : ''} ${cat}">
+              <div class="dc-time">${esc(p.s)}<small>${esc(p.e)}</small></div>
+              <div class="dc-info"><b>${esc(p.t)}</b><span>${esc(p.r || 'Аудитория уточняется')}${p.ty ? ` · ${esc(typeLabel(p.ty))}` : ''}</span></div>
+              ${isCur ? '<em class="dc-chip">сейчас</em>' : isNext ? `<em class="dc-chip">через ${esc(formatCountdown(mins(p.s) - st.nowM))}</em>` : ''}
+            </div>`;
+        }).join('') : `<div class="dc-empty"><b>Свободный день</b><span>${w ? `Завтра первое занятие в ${fmt(w.p.s)} · ${esc(w.p.t)}. Подъём в ${fmt(w.up)}, выход в ${fmt(w.dep)}.` : 'На завтра занятия не назначены.'}</span></div>`}
+      </div>
+      <div class="dc-foot"><span>CampusTime · ${esc(getCampus().name)}</span><span>${st.list.length ? `Занятий сегодня: ${st.list.length}` : 'Расписание на сегодня'}</span></div>
+    `;
+}
+function openDayCard() {
+    S.dayCardOpen = true;
+    const ov = $('#daycard-overlay');
+    if (ov) ov.hidden = false;
+    document.body.classList.add('modal-open');
+    renderDayCard();
+    clearInterval(S.dayCardTimer);
+    S.dayCardTimer = setInterval(() => { if (S.dayCardOpen) renderDayCard(); }, 15000);
+}
+function closeDayCard() {
+    S.dayCardOpen = false;
+    clearInterval(S.dayCardTimer);
+    S.dayCardTimer = null;
+    const ov = $('#daycard-overlay');
+    if (ov) ov.hidden = true;
+    document.body.classList.remove('modal-open');
+}
+
+async function loadFreeRooms(force = false) {
+    if (S.freeRoomsLoading && !force) return;
+    clearTimeout(S.freeRoomsTimer);
+    S.freeRoomsLoading = true;
+    if (S.tab === 'nav') render();
+    const campusAtRequest = S.campusId;
+    try {
+        const res = await fetch(`/api/rooms/free?campus=${encodeURIComponent(campusAtRequest)}&date=${encodeURIComponent(TODAY_ISO)}&at=${encodeURIComponent(hhmmNow())}&duration=90&group=${encodeURIComponent(S.group || '')}${force ? '&refresh=1' : ''}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Сервис аудиторий временно недоступен');
+        S.freeRooms = { ...data, campus: campusAtRequest, error: '' };
+        S.freeRoomsLoading = !!data.loading;
+    } catch (e) {
+        S.freeRooms = { campus: campusAtRequest, rooms: [], loading: false, error: e.message || 'Не удалось загрузить аудитории', scanned: 0, total: 0, at: hhmmNow(), duration: 90 };
+        S.freeRoomsLoading = false;
+    }
+    if (S.tab === 'nav') render();
+    if (S.freeRooms && S.freeRooms.loading && S.tab === 'nav') {
+        S.freeRoomsTimer = setTimeout(() => {
+            if (S.tab === 'nav' && S.freeRooms && S.freeRooms.loading) loadFreeRooms(false);
+        }, 1600);
+    }
+}
+
+function renderQuietCard() {
+    const camp = getCampus();
+    const data = S.freeRooms && S.freeRooms.campus === S.campusId ? S.freeRooms : null;
+    const loading = S.freeRoomsLoading || !!(data && data.loading);
+    const scanned = data ? (data.scanned || 0) : 0;
+    const total = data ? (data.total || 0) : 0;
+    const at = data && data.at ? data.at : hhmmNow();
+    const duration = (data && data.duration) || 90;
+    const endWin = fmt(mins(at) + duration);
+    const rooms = data && Array.isArray(data.rooms) ? data.rooms : [];
+    return `<div class="card quiet-card">
+      <div class="quiet-head">
+        <div>
+          <span class="kicker">Свободные аудитории</span>
+          <h2>Где сейчас тихо</h2>
+          <p class="mu">${esc(camp.name)} · окно ${esc(at)}–${esc(endWin)} · занятия не проводятся</p>
+        </div>
+        <div class="quiet-actions">
+          <span class="bd ${!loading && scanned ? 'ok' : ''}">${loading ? `Сканируем группы: ${scanned}/${total || '…'}` : `Проверено групп: ${scanned}`}</span>
+          <button type="button" class="ghost" data-a="quiet-refresh">Обновить</button>
+        </div>
+      </div>
+      ${data && data.error
+            ? `<div class="quiet-empty">${esc(data.error)}</div>`
+            : rooms.length
+                ? `<div class="quiet-grid">${rooms.map(r => `<div class="quiet-room"><b>${esc(r.room)}</b><span>свободна до ${esc(r.freeUntil || endWin)}</span></div>`).join('')}</div>`
+                : `<div class="quiet-empty">${loading ? 'Сканируем расписание групп — список аудиторий появится через несколько секунд.' : 'В расписании проверенных групп нет свободных аудиторий этого корпуса на ближайшие 1,5 часа.'}</div>`}
+    </div>`;
+}
+
+function renderAiScenarioCard() {
+    const code = S.aiScenario;
+    const w = wakeInfo();
+    const camp = getCampus();
+    const top = ranked()[0];
+    const slot = freeSlotSuggestion();
+
+    if (code === 'wake') {
+        if (!w) {
+            return `<div class="card ai-result">
+              <div class="ai-result-head"><div><span class="kicker">Утренний расчёт</span><b class="ai-result-title">Завтра занятий нет</b></div></div>
+              <div class="ai-result-foot"><span class="mu">Будильник можно не ставить — проверьте расписание на другие дни.</span><button type="button" class="btn sm" data-a="tab" data-v="cal">Открыть расписание</button></div>
+            </div>`;
+        }
+        return `<div class="card ai-result">
+          <div class="ai-result-head">
+            <div><span class="kicker">Утренний расчёт</span><b class="ai-result-title">${esc(w.p.t)} · ${esc(w.p.s)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}</b></div>
+            <label class="prep-select">Сборы
+              <select data-a="prep-mins" aria-label="Время на утренние сборы">
+                ${[20, 30, 40, 60].map(n => `<option value="${n}"${(S.prepMins || 40) === n ? ' selected' : ''}>${n} мин</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="ai-result-nums">
+            <div class="ai-metric"><span>Подъём</span><b>${fmt(w.up)}</b><small>будильник</small></div>
+            <div class="ai-metric"><span>Выход</span><b>${fmt(w.dep)}</b><small>из дома</small></div>
+            <div class="ai-metric"><span>Дорога</span><b>${w.minsWay} мин</b><small>с запасом ${SAFETY_BUFFER} мин</small></div>
+          </div>
+          <div class="ai-result-foot">
+            <span class="mu">Сборы ${w.prep} мин · резерв ${w.res} мин на вход</span>
+            <button type="button" class="btn sm" data-a="alarm" data-v="${fmt(w.up)}">Будильник на ${fmt(w.up)}</button>
+          </div>
+        </div>`;
+    }
+    if (code === 'tasks') {
+        if (!top) {
+            return `<div class="card ai-result">
+              <div class="ai-result-head"><div><span class="kicker">Приоритет задач</span><b class="ai-result-title">Заданий пока нет</b></div></div>
+              <div class="ai-result-foot"><span class="mu">Добавьте работу — оценка и время старта появятся сразу.</span><button type="button" class="btn sm" data-a="tab" data-v="tasks">Добавить задание</button></div>
+            </div>`;
+        }
+        const p = prio(top);
+        return `<div class="card ai-result">
+          <div class="ai-result-head"><div><span class="kicker">Приоритет задач</span><b class="ai-result-title">${esc(top.t)}</b></div><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${esc(p.lbl)}</em></div>
+          <div class="ai-result-nums">
+            <div class="ai-metric"><span>Оценка</span><b>~${est(top)} ч</b><small>${esc(top.c)}</small></div>
+            <div class="ai-metric"><span>Срок</span><b>${esc(dlT(top))}</b><small>срок сдачи</small></div>
+            <div class="ai-metric"><span>Старт</span><b>${esc(p.start)}</b><small>${slot ? `${esc(slot.label)} ${esc(slot.start)}–${esc(slot.end)}` : 'свободный интервал'}</small></div>
+          </div>
+          <div class="ai-result-foot">
+            <span class="mu">${slot ? `Свободный интервал: ${esc(slot.label)}, ${esc(slot.start)}–${esc(slot.end)}` : 'Свободный интервал не найден'}</span>
+            <button type="button" class="btn sm" data-a="tab" data-v="tasks">Открыть задания</button>
+          </div>
+        </div>`;
+    }
+    if (code === 'route') {
+        const baseWay = baseTravelMins();
+        const ways = travelMins();
+        return `<div class="card ai-result">
+          <div class="ai-result-head"><div><span class="kicker">Маршрут до корпуса</span><b class="ai-result-title">${esc(capFirst(camp.dat))}</b></div></div>
+          <div class="ai-result-nums">
+            <div class="ai-metric"><span>В пути</span><b>${baseWay} мин</b><small>${esc(getTopTwoRoutes()[0].tag.split(' · ')[0])}</small></div>
+            <div class="ai-metric"><span>С запасом</span><b>${ways} мин</b><small>+${SAFETY_BUFFER} мин на вход</small></div>
+            <div class="ai-metric"><span>Выход</span><b>${w ? fmt(w.dep) : '—'}</b><small>${w ? `занятие в ${esc(w.p.s)}` : 'завтра занятий нет'}</small></div>
+          </div>
+          <div class="ai-result-foot">
+            <span class="mu">${esc(capFirst(fromLabel()))} → ${esc(camp.addr)}</span>
+            <button type="button" class="btn sm" data-a="tab" data-v="nav">Открыть карту</button>
+          </div>
+        </div>`;
+    }
+    const todayList = dayPairsForIso(TODAY_ISO);
+    const changes = S.ev.filter(x => x.st);
+    const nx = nextLessonInfo();
+    const changeText = changes.length
+        ? changes.slice(0, 2).map(x => `${x.t} — ${x.st === 'x' ? 'отменено' : `перенос на ${x.s}`}`).join('; ')
+        : (todayList.length ? `Сегодня ${todayList.length} ${pl(todayList.length, ['занятие', 'занятия', 'занятий'])} · первое в ${todayList[0].s}` : 'Сегодня занятий нет');
+    return `<div class="card ai-result">
+      <div class="ai-result-head"><div><span class="kicker">Изменения в расписании</span><b class="ai-result-title">${changes.length ? `Изменений: ${changes.length}` : 'Изменений нет'}</b></div><em class="bd ${changes.length ? 'w' : 'ok'}">${changes.length ? 'Есть изменения' : 'Без изменений'}</em></div>
+      <div class="ai-result-nums">
+        <div class="ai-metric"><span>Занятий сегодня</span><b>${todayList.length}</b><small>${todayList.length ? `первое в ${esc(todayList[0].s)}` : 'свободный день'}</small></div>
+        <div class="ai-metric"><span>Ближайшее</span><b>${nx ? `${esc(nx.p.s)}–${esc(nx.p.e)}` : '—'}</b><small>${nx ? `${nx.dayOffset ? 'завтра' : 'сегодня'} · ${esc(nx.p.r || 'аудитория')}` : 'в ближайшие дни'}</small></div>
+        <div class="ai-metric"><span>Корпус</span><b>${esc(camp.name)}</b><small>${esc(camp.metro)}</small></div>
+      </div>
+      <div class="ai-result-foot">
+        <span class="mu">${esc(changeText)}</span>
+        <button type="button" class="btn sm" data-a="tab" data-v="cal">Открыть расписание</button>
+      </div>
+    </div>`;
 }
 
 const V = {
@@ -1595,6 +2210,7 @@ const V = {
         const top = ranked()[0];
         const p = top ? prio(top) : { lbl: '', start: '' };
         const w = wakeInfo();
+        const todayCount = dayPairsForIso(todayIso).length;
         const gap = nx ? nx.gap : 0;
         const gapTxt = nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + (gap % 60) + ' мин' : '—';
         const greeting = getDayGreeting();
@@ -1603,209 +2219,126 @@ const V = {
         return `
         <div class="page-head">
             <div>
-                <h1>${esc(greeting)}, ${esc(firstName)}!</h1>
-                <p class="mu">Группа ${esc(S.group)} · сегодня ${td.length ? `${td.length} ${pl(td.length, ['событие', 'события', 'событий'])}` : 'свободный день'}.</p>
+                <h1>${esc(greeting)}, ${esc(firstName)}</h1>
+                <p class="mu">Группа ${esc(S.group)} · ${td.length ? `сегодня ${td.length} ${pl(td.length, ['событие', 'события', 'событий'])}` : 'сегодня свободный день'}.</p>
             </div>
-            <span class="streak-pill" title="Серия учебных дней подряд">🔥 Серия: ${STREAK_DAYS} дн.</span>
+            <div class="page-actions">
+                <button type="button" class="ghost" data-a="day-card">Карточка дня</button>
+                <button type="button" class="ghost" data-a="export-ics">В календарь (.ics)</button>
+            </div>
         </div>
 
         <div class="stats">
-            <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${dayPairsForIso(todayIso).length}</b><span>${pl(dayPairsForIso(todayIso).length, ['пара', 'пары', 'пар'])} сегодня</span></div></div>
-            <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>${pl(S.tasks.length, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
-            <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${gapTxt}</b><span>${nx && nx.dayOffset ? 'до занятия завтра' : 'до следующего занятия'}</span></div></div>
+            <div class="card stat stat-class"><span class="ico">${ic('cal')}</span><div><b>${todayCount}</b><span>${pl(todayCount, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
+            <div class="card stat stat-deadline"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>${pl(S.tasks.length, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
+            <div class="card stat stat-event"><span class="ico">${ic('clock')}</span><div><b>${gapTxt}</b><span>${nx && nx.dayOffset ? 'до занятия завтра' : 'до следующего занятия'}</span></div></div>
         </div>
 
         <div class="cols">
             <div class="card">
-                <div class="row" style="margin-bottom:14px"><h2>Сегодня</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
-                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu home-empty">Сегодня занятий нет — свободное окно для заданий.</li>'}</ul>
+                <div class="row card-head"><h2>Расписание на сегодня</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
+                <ul class="ev-list">${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu home-empty">Сегодня занятий нет — свободный интервал для самостоятельной работы.</li>'}</ul>
             </div>
             <div class="stack">
                 <div class="card">
-                    <div class="row" style="margin-bottom:14px"><h2>Ближайшее задание</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
+                    <div class="row card-head"><h2>Ближайшее задание</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
                     ${top ? `<div class="dl">
                         <span class="ico">${ic('clock')}</span>
                         <div><b>${esc(top.t)}</b><br><span class="mu" style="font-size:13px">${esc(top.c)}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${esc(dlT(top))}</em></div>
                     </div>
-                    <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}</p>` : `<div class="dl">
+                    <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}.</p>` : `<div class="dl">
                         <span class="ico">${ic('tasks')}</span>
-                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или напишите ИИ: «Лаба по C++ в пятницу сложная».</span></div>
+                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или опишите её в командной строке ИИ-помощника.</span></div>
                     </div>
                     <button type="button" class="btn sm" data-a="tab" data-v="tasks" style="margin-top:12px; width:100%;">+ Добавить задание</button>`}
                 </div>
 
                 ${w ? `<div class="card wake-mini">
-                    <div class="row" style="margin-bottom:8px"><h2>Завтра утром</h2><button class="link" data-a="tab" data-v="ai">Тайминг →</button></div>
+                    <div class="row card-head"><h2>Завтра утром</h2><button class="link" data-a="tab" data-v="ai">Расчёт →</button></div>
                     <div class="wake-mini-row">
                         <div><span class="mu">Подъём</span><b>${fmt(w.up)}</b></div>
                         <div><span class="mu">Выход</span><b>${fmt(w.dep)}</b></div>
-                        <div><span class="mu">Пара</span><b>${esc(w.p.s)}</b></div>
+                        <div><span class="mu">Занятие</span><b>${esc(w.p.s)}</b></div>
                     </div>
                     <p class="mu" style="font-size:13px; margin:10px 0 0;">${esc(w.p.t)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}</p>
                 </div>` : `
                 <div class="card dark">
-                    <div style="z-index:1"><h2>Умный планировщик</h2><p>Авторасчёт подъёма, смарт-слоты и разбор дедлайнов.</p></div>
-                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть планировщик">→</button>
+                    <div style="z-index:1"><h2>ИИ-помощник</h2><p>Утренний расчёт, приоритет задач и маршрут до корпуса.</p></div>
+                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ИИ-помощника">→</button>
                 </div>`}
             </div>
         </div>`;
     },
     ai() {
-        const smart = buildSmartAiRecommendation();
-        const totalEst = Number(S.tasks.reduce((acc, k) => acc + est(k), 0).toFixed(1));
-        const hoursList = workloadHours();
-        const activeIdx = S.activeGraphDay != null ? S.activeGraphDay : (new Date().getDay() + 6) % 7;
-        const ringPct = Math.min(100, Math.round((totalEst / 16) * 100));
-        const dashLen = Math.round((ringPct / 100) * 339.3);
-        const insight = getAiScenarioInsight(S.aiScenario);
         const w = wakeInfo();
-        const slot = freeSlotSuggestion();
-        const top3 = ranked().slice(0, 3);
-
+        const top = ranked()[0];
+        const p = top ? prio(top) : null;
+        const slot = top ? freeSlotSuggestion() : null;
         const scenarios = [
-            ['wake', 'clock', 'Утренний тайминг', 'Подъём, сборы, выход'],
-            ['tasks', 'tasks', 'Разбор дедлайнов', 'Срочность и старт работ'],
-            ['route', 'nav', 'Логистика до вуза', 'Время в пути и пересадки'],
-            ['rooms', 'cal', 'Сводка по парам', 'Аудитории и переносы']
+            ['wake', 'clock', 'Утренний расчёт', 'Подъём и выход из дома'],
+            ['tasks', 'tasks', 'Приоритет задач', 'Что делать в первую очередь'],
+            ['route', 'nav', 'Маршрут до корпуса', 'Время в пути и выход'],
+            ['rooms', 'cal', 'Изменения в расписании', 'Занятия и переносы']
         ];
-
-        const timeline = w ? [
-            ['Подъём', fmt(w.up), 'будильник'],
-            ['Сборы', `${w.prep} мин`, 'утро'],
-            ['Выход', fmt(w.dep), 'из дома'],
-            ['Дорога', `${w.minsWay} мин`, '+ запас 5'],
-            ['Резерв', `${w.res} мин`, 'вход в корпус'],
-            ['Пара', w.p.s, w.p.t]
-        ] : [];
+        const focusAction = (slot && top)
+            ? `<button type="button" class="btn" data-a="schedule-block">Запланировать фокус-блок</button>`
+            : w
+                ? `<button type="button" class="btn" data-a="alarm" data-v="${fmt(w.up)}">Будильник на ${fmt(w.up)}</button>`
+                : `<button type="button" class="btn" data-a="tab" data-v="tasks">Добавить задание</button>`;
 
         return `
         <div class="page-head">
           <div>
             <h1>ИИ-помощник</h1>
-            <p class="mu">Связывает пары, дедлайны и дорогу до корпуса в один план действий.</p>
-          </div>
-          <span class="ai-live-pill"><i></i>Данные в реальном времени</span>
-        </div>
-
-        <div class="card ai-hero">
-          <div class="ai-hero-head">
-            <span class="bd ok">Сводка на сегодня</span>
-            <span class="mu">${S.tasks.length ? `В работе ${S.tasks.length} ${pl(S.tasks.length, ['задание', 'задания', 'заданий'])}` : 'Задач пока нет'}</span>
-          </div>
-          <div class="ai-hero-grid">
-            <div class="ring">
-              <svg viewBox="0 0 132 132">
-                <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
-                <circle cx="66" cy="66" r="54" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${dashLen} 339.3" transform="rotate(-90 66 66)"/>
-              </svg>
-              <div class="ring-label"><b>~${totalEst} ч</b><small>нагрузка</small></div>
-            </div>
-            <div class="ai-hero-copy">
-              ${smart.top
-                ? `<b class="ai-hero-title">В фокусе: ${esc(smart.top.t)}</b>
-                   <p class="mu">${esc(smart.rationale)} Старт не позже: <b class="rd">${esc(smart.p.start)}</b> · Свободнее всего: ${esc(smart.freeDayName)}.</p>`
-                : `<b class="ai-hero-title">Начни с одного дела</b>
-                   <p class="mu">Опишите работу обычными словами — помощник создаст задачу, оценит сложность и подберёт время старта. Например: «Лаба по C++ в пятницу сложная».</p>`}
-              <div class="quick-row">
-                <input id="ai-quick" type="text" autocomplete="off" placeholder="Лаба по C++ в пятницу сложная · Завтра к 10:40 на Корчагина" aria-label="Быстрая команда ИИ">
-                <button type="button" class="btn sm" data-a="ai-quick-send">Разобрать</button>
-              </div>
-              <div class="quick-examples">
-                <button type="button" class="ghost" data-a="ai-example" data-v="Лаба по C++ в пятницу сложная">Лаба по C++ в пятницу</button>
-                <button type="button" class="ghost" data-a="ai-example" data-v="Контрольная по математике завтра">Контрольная завтра</button>
-                <button type="button" class="ghost" data-a="ai-example" data-v="Встреча с куратором завтра в 15:30">Встреча завтра в 15:30</button>
-              </div>
-            </div>
+            <p class="mu">Задача, расписание и дорога — в одном коротком ответе.</p>
           </div>
         </div>
 
-        <div class="ai-scenarios">
+        <div class="ai-command">
+          <span class="ai-command-ico">${ic('ai')}</span>
+          <input id="ai-quick" type="text" autocomplete="off" placeholder="Опишите задачу или событие одной строкой" aria-label="Команда ИИ-помощнику">
+          <button type="button" class="btn" data-a="ai-quick-send">Разобрать</button>
+        </div>
+        <div class="ai-chips">
+          <button type="button" class="chip" data-a="ai-example" data-v="Лабораторная работа №4 по программированию в пятницу">Лабораторная работа №4 в пятницу</button>
+          <button type="button" class="chip" data-a="ai-example" data-v="Контрольная работа по математике завтра">Контрольная работа завтра</button>
+          <button type="button" class="chip" data-a="ai-example" data-v="Встреча с куратором завтра в 15:30">Встреча с куратором в 15:30</button>
+        </div>
+
+        <div class="card ai-focus">
+          <div class="ai-focus-head">
+            <span class="kicker">Фокус дня</span>
+            ${w ? `<span class="mu">${esc(w.p.t)} · ${esc(w.p.s)}</span>` : `<span class="mu">Занятий завтра нет</span>`}
+          </div>
+          <div class="ai-focus-grid">
+            <div class="ai-times">
+              <div class="ai-time-block"><span>Подъём</span><b>${w ? fmt(w.up) : '—'}</b></div>
+              <div class="ai-time-block"><span>Выход</span><b>${w ? fmt(w.dep) : '—'}</b></div>
+              <div class="ai-time-block"><span>Дорога</span><b>${w ? `${w.minsWay} мин` : '—'}</b></div>
+            </div>
+            <div class="ai-focus-task">
+              ${top
+                ? `<span class="kicker">Главная задача</span>
+                   <b>${esc(top.t)}</b>
+                   <span class="mu">${esc(top.c)} · ${esc(dlT(top))} · старт не позже ${esc(p.start)}</span>`
+                : `<span class="kicker">Главная задача</span>
+                   <b>Заданий пока нет</b>
+                   <span class="mu">Опишите работу в командной строке выше.</span>`}
+            </div>
+            <div class="ai-focus-action">${focusAction}</div>
+          </div>
+        </div>
+
+        <div class="ai-sc-grid">
           ${scenarios.map(([id, iconName, title, sub]) => `
-            <button type="button" class="ai-sc-btn ${S.aiScenario === id ? 'on' : ''}" data-a="ai-scenario" data-v="${id}">
+            <button type="button" class="ai-sc-tile ${S.aiScenario === id ? 'on' : ''}" data-a="ai-scenario" data-v="${id}">
               <span class="ai-sc-ico">${ic(iconName)}</span>
-              <div>
-                <b>${esc(title)}</b>
-                <span>${esc(sub)}</span>
-              </div>
-            </button>
-          `).join('')}
+              <b>${esc(title)}</b>
+              <span>${esc(sub)}</span>
+            </button>`).join('')}
         </div>
 
-        <div class="card ai-insight-box">
-          <div class="row" style="margin-bottom:6px;">
-            <b class="ai-insight-title">${esc(insight.title)}</b>
-            <em class="bd ${insight.conf < 70 ? 'w' : 'ok'}">Точность ${insight.conf}%</em>
-          </div>
-          <p class="ai-insight-text">${esc(insight.text)}</p>
-          <div class="ai-insight-meta">
-            ${insight.src.map(s => `<em class="bd">${esc(s)}</em>`).join('')}
-            ${insight.act ? `<button type="button" class="ghost" style="margin-left:auto;" data-a="${insight.act[0]}" data-v="${esc(insight.act[1])}">${esc(insight.act[2])}</button>` : ''}
-          </div>
-        </div>
-
-        <div class="ai-grid">
-          <div class="card wake-card">
-            <div class="row" style="margin-bottom:6px;">
-              <h2>Утренний тайминг</h2>
-              <label class="prep-select">Сборы
-                <select data-a="prep-mins" aria-label="Время на утренние сборы">
-                  ${[20, 30, 40, 60].map(n => `<option value="${n}"${(S.prepMins || 40) === n ? ' selected' : ''}>${n} мин</option>`).join('')}
-                </select>
-              </label>
-            </div>
-            ${w ? `
-              <p class="mu" style="font-size:13px;">Завтра первая пара «${esc(w.p.t)}» в ${esc(w.p.s)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}.</p>
-              <div class="wake-timeline">
-                ${timeline.map(([label, time, sub], i) => `
-                  <div class="wake-step ${i === 0 || i === timeline.length - 1 ? 'key' : ''}">
-                    <span>${esc(label)}</span>
-                    <b>${esc(time)}</b>
-                    <small>${esc(sub)}</small>
-                  </div>`).join('')}
-              </div>
-              <button type="button" class="btn sm" data-a="alarm" data-v="${fmt(w.up)}" style="margin-top:14px;">Поставить будильник на ${fmt(w.up)}</button>
-            ` : `<div class="mu ai-empty">Завтра занятий нет — будильник можно не ставить. Проверьте календарь на другие дни.</div>`}
-          </div>
-
-          <div class="card block-card">
-            <div class="row" style="margin-bottom:6px;">
-              <h2>Смарт-слоты</h2>
-              <button class="link" data-a="tab" data-v="tasks">Задания →</button>
-            </div>
-            ${slot ? `
-              <p class="mu" style="font-size:13px;">Свободное окно в расписании под ближайшую задачу.</p>
-              <div class="block-slot">
-                <div class="block-slot-time">${esc(slot.label)} · ${esc(slot.start)}–${esc(slot.end)}</div>
-                <b>${esc(slot.top.t)}</b>
-                <span class="mu">Оценка ~${est(slot.top)} ч · начните с блока ${slot.slotLen} мин</span>
-              </div>
-              <button type="button" class="btn sm" data-a="schedule-block" style="margin-top:12px;">+ Добавить слот в календарь</button>
-            ` : (S.tasks.length
-                ? '<div class="mu ai-empty">Свободного окна на ближайшие дни не нашлось — проверьте расписание или уменьшите оценку задачи.</div>'
-                : '<div class="mu ai-empty">Добавьте задание — помощник найдёт свободное окно между парами и предложит время для работы.</div>')}
-            <div style="margin-top:14px;">${renderLightWorkloadChart(hoursList, activeIdx)}</div>
-          </div>
-        </div>
-
-        ${top3.length ? `<div class="card ai-rank" style="margin-top:16px;">
-          <div class="row" style="margin-bottom:10px;">
-            <h2>Очередь по срочности</h2>
-            <span class="mu" style="font-size:12.5px">Сложность × коэффициент предмета ÷ часы до сдачи</span>
-          </div>
-          ${top3.map((k, i) => {
-            const p = prio(k);
-            return `<div class="ai-rank-row">
-              <span class="ai-rank-num">${i + 1}</span>
-              <div class="ai-rank-body">
-                <div class="row"><b>${esc(k.t)}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${esc(p.lbl)}</em></div>
-                <span class="mu">${esc(k.c)} · ~${est(k)} ч · старт: ${esc(p.start)}</span>
-                <div class="bar"><i style="width:${Math.min(100, Math.round(Math.max(0, p.r) * 420))}%"></i></div>
-              </div>
-            </div>`;
-          }).join('')}
-        </div>` : ''}
-
-        ${renderStudentGrowthStats()}`;
+        ${renderAiScenarioCard()}`;
     },
     cal() {
         const m = MONTHS[S.monthIdx] || MONTHS[0];
@@ -1817,6 +2350,9 @@ const V = {
         const first = (isToday && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > hhmmNow()) : null;
         const w = wakeInfo();
         const minsWay = travelMins();
+        const plan = S.calMode === 'session' ? sessionPlan() : null;
+        const bestWin = plan && plan.best ? plan.best : null;
+        const nextExamIso = plan && plan.exams.length ? plan.exams[plan.exams.length - 1].iso : null;
 
         const cells = [];
         for (let b = 0; b < m.startBlank; b++) {
@@ -1828,18 +2364,23 @@ const V = {
             const hasEv = dayEvs.length > 0;
             const hasPair = dayEvs.some(x => x.k === 'pair');
             const hasLab = dayEvs.some(x => x.k === 'pair' && /лаб/i.test(`${x.ty || ''} ${x.t || ''}`));
+            const hasExam = dayEvs.some(x => x.k === 'pair' && isExamEvent(x));
             const hasOwn = dayEvs.some(x => x.k === 'own');
             const hasUni = dayEvs.some(x => x.k === 'uni');
             const hasDl = S.tasks.some(k => k.dlIso === iso && taskDueDate(k));
+            const isFreeWin = bestWin && iso >= bestWin.startIso && iso <= bestWin.endIso;
             const isSel = day === safeDay;
             const marks = [
-                hasPair ? '<i class="cal-mark dot" title="Есть пары"></i>' : '',
+                hasPair && !hasExam ? '<i class="cal-mark dot" title="Занятия"></i>' : '',
+                hasExam ? '<i class="cal-mark exam" title="Экзамен или зачёт"></i>' : '',
                 hasLab ? '<i class="cal-mark bang" title="Лабораторная работа">!</i>' : '',
-                hasOwn ? '<i class="cal-mark sq own" title="Важное событие"></i>' : '',
+                hasOwn ? '<i class="cal-mark sq own" title="Личное событие"></i>' : '',
                 hasUni ? '<i class="cal-mark uni" title="Внеучебное мероприятие"></i>' : '',
-                hasDl ? '<i class="cal-mark tri" title="Срок сдачи задания"></i>' : ''
+                hasDl ? '<i class="cal-mark tri" title="Срок задания"></i>' : '',
+                isFreeWin && !hasExam ? '<i class="cal-mark free" title="Свободный интервал в сессию"></i>' : ''
             ].join('');
-            cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}${marks ? `<span class="cal-marks">${marks}</span>` : ''}</button>`);
+            const tip = isFreeWin ? ` title="Свободный интервал для поездки домой"` : '';
+            cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isFreeWin ? 'free-win' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}"${tip}>${day}${marks ? `<span class="cal-marks">${marks}</span>` : ''}</button>`);
         }
 
         const prepMins = 40;
@@ -1847,34 +2388,40 @@ const V = {
         const pairMins = fp ? Math.max(45, mins(fp.e) - mins(fp.s)) : 90;
         const tSuggestions = filteredTeachers();
 
-        return `<div class="row" style="margin-bottom:18px; gap:10px;">
- <h1>Расписание</h1>
- <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        return `<div class="page-head">
+ <div>
+   <h1>Расписание</h1>
+   <p class="mu">Занятия, экзамены, мероприятия и личные события в одном календаре.</p>
+ </div>
+ <div class="page-actions cal-actions">
    <div class="mode-switch" role="group" aria-label="Режим расписания">
      <button type="button" class="mode-btn ${S.calMode === 'study' ? 'on' : ''}" data-a="cal-mode" data-v="study">Занятия</button>
      <button type="button" class="mode-btn ${S.calMode === 'session' ? 'on' : ''}" data-a="cal-mode" data-v="session">Сессия</button>
      <button type="button" class="mode-btn ${S.calMode === 'teacher' ? 'on' : ''}" data-a="cal-mode" data-v="teacher">Преподаватели</button>
-     <button type="button" class="mode-btn ${S.calMode === 'uni' ? 'on' : ''}" data-a="cal-mode" data-v="uni">Внеучебка</button>
+     <button type="button" class="mode-btn ${S.calMode === 'uni' ? 'on' : ''}" data-a="cal-mode" data-v="uni">Мероприятия</button>
    </div>
-   <button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
+   <button type="button" class="ghost" data-a="export-ics">В календарь (.ics)</button>
+   <button type="button" class="ghost" data-a="day-card">Карточка дня</button>
+   <button type="button" class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
  </div>
 </div>
 
+${S.calMode === 'session' ? renderSessionPlanner() : ''}
 ${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
   <div class="row" style="margin-bottom:8px;">
-    <b style="font-size:14px;">Поиск по всем преподавателям и сотрудникам вуза</b>
-    <span class="mu" style="font-size:12px;">Показываются все занятия выбранного преподавателя</span>
+    <b style="font-size:14px;">Поиск преподавателя</b>
+    <span class="mu" style="font-size:12px;">Показываются занятия выбранного преподавателя</span>
   </div>
   <div class="addr-box">
-    <input type="text" id="teacher-input" value="${esc(S.teacherInput || S.selectedTeacher || '')}" placeholder="Начните вводить фамилию преподавателя..." autocomplete="off" spellcheck="false">
+    <input type="text" id="teacher-input" value="${esc(S.teacherInput || S.selectedTeacher || '')}" placeholder="Начните вводить фамилию преподавателя" autocomplete="off" spellcheck="false">
     <small class="field-hint">Например: Иванов — появятся подсказки из базы преподавателей вуза.</small>
-    ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(t => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${esc(t.full)}"><span><b>${esc(t.short)}</b> <span class="mu">(${esc(t.full)})</span></span><small>Показать пары</small></button>`).join('')}</div>` : ''}
+    ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(t => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${esc(t.full)}"><span><b>${esc(t.short)}</b> <span class="mu">(${esc(t.full)})</span></span><small>Показать занятия</small></button>`).join('')}</div>` : ''}
   </div>
 </div>` : ''}
 
 ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
   <div class="row" style="margin-bottom:4px;"><h2>Новое событие</h2><button type="button" class="ghost" data-a="form">✕</button></div>
-  <p class="mu" style="font-size:13px;">Событие появится в выбранный день — ${esc(safeDay)} ${esc(m.genName)}. При пересечении с парами появится предупреждение.</p>
+  <p class="mu" style="font-size:13px;">Событие появится в выбранный день — ${esc(safeDay)} ${esc(m.genName)}. При пересечении с занятиями появится предупреждение.</p>
   <div class="f" style="margin-top:12px">
     <label>Название
       <input id="f-t" placeholder="Например: подготовка к экзамену" maxlength="80">
@@ -1903,10 +2450,12 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
     <div class="cal-grid">${cells.join('')}</div>
     <div class="cal-legend">
       <span><i class="cal-mark dot"></i>Занятия</span>
-      <span><i class="cal-mark bang">!</i>Лабораторная</span>
-      <span><i class="cal-mark sq own"></i>Событие</span>
-      <span><i class="cal-mark uni"></i>Внеучебка</span>
+      <span><i class="cal-mark bang">!</i>Лабораторные</span>
+      <span><i class="cal-mark exam"></i>Экзамены и зачёты</span>
       <span><i class="cal-mark tri"></i>Срок задания</span>
+      <span><i class="cal-mark sq own"></i>Личные события</span>
+      <span><i class="cal-mark uni"></i>Внеучебные мероприятия</span>
+      ${S.calMode === 'session' ? '<span><i class="cal-mark free"></i>Свободный интервал</span>' : ''}
     </div>
   </div>
   <div class="card cal-day-card">
@@ -1921,7 +2470,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${esc(fp.s)}</i>
       </div>
     </div>` : ''}
-    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть все его пары по всем группам.' : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : 'В этот день занятий и событий нет.'}</li>`}</ul>
+    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть его занятия.' : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : 'В этот день занятий и событий нет.'}</li>`}</ul>
   </div>
 </div>`;
     },
@@ -1935,7 +2484,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         return `<div class="page-head">
           <div>
             <h1>Задания</h1>
-            <p class="mu">Добавьте работу и срок — приложение посчитает срочность, трудоёмкость и время старта.</p>
+            <p class="mu">Срок, оценка трудоёмкости и рекомендуемое время старта — по каждому предмету.</p>
           </div>
           <button type="button" class="btn sm" data-a="task-form">${S.taskForm ? 'Закрыть' : '+ Задание'}</button>
         </div>
@@ -1963,7 +2512,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
               </label>
               <label>Сложность
                 <select id="tk-d">${diffOptions}</select>
-                <small class="field-hint">Влияет на прогноз часов.</small>
+                <small class="field-hint">Влияет на оценку трудоёмкости.</small>
               </label>
             </div>
             <div class="f2">
@@ -1980,24 +2529,33 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             <button type="button" class="btn" data-a="add-task">Сохранить задание</button>
           </div>
         </div>` : ''}
-        <div class="card tasks-card" style="margin-top:16px">${list.length ? list.map(k => {
+        <div style="margin-top:16px">${renderAttendanceCard()}</div>
+        <div class="task-list" style="margin-top:12px">${list.length ? list.map(k => {
             const p = prio(k);
-            const coeff = subjectCoeff(k);
             const due = taskDueDate(k);
             const overdue = due && due.getTime() < Date.now();
-            return `<div class="task ${overdue ? 'overdue' : ''}">
-              <div class="row"><b>${esc(k.t)}</b><em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em></div>
-              <span class="mu" style="font-size:13px; display:block; margin:4px 0">${esc(k.c)} · Срок: ${esc(dlT(k))}</span>
-              <div class="bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
-              <span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5 (коэф. ${coeff.toFixed(2)}×), оценка ~${est(k)} ч. Начать не позже: ${esc(p.start)}.</span>
-              <div class="chips">
-                <button class="ghost" data-a="fb" data-v="${k.id}:easier">Было легче</button>
-                <button class="ghost" data-a="fb" data-v="${k.id}:expected">Как ожидал</button>
-                <button class="ghost" data-a="fb" data-v="${k.id}:harder">Было сложнее</button>
-                <button class="ghost" data-a="del-task" data-v="${k.id}">Удалить</button>
+            const fb = fbKey(k.lastFeedback);
+            const effortBtns = FB_KEYS.map(key => `<button type="button" class="effort-btn ${fb === key ? 'on' : ''}" data-a="fb" data-v="${k.id}:${key}" aria-pressed="${fb === key}">${FB_LABELS[key]}</button>`).join('');
+            return `<div class="card task ${overdue ? 'overdue' : ''}">
+              <div class="task-top">
+                <div>
+                  <b class="task-title">${esc(k.t)}</b>
+                  <div class="task-meta">${esc(k.c)} · Срок: ${esc(dlT(k))}</div>
+                </div>
+                <em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em>
+              </div>
+              <div class="bar task-bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
+              <div class="task-meta">Оценка трудоёмкости: ~${est(k)} ч · Начать не позже: ${esc(p.start)}</div>
+              <div class="effort-wrap">
+                <small class="effort-caption">Оцените фактическую сложность после выполнения</small>
+                <div class="effort-scale" role="group" aria-label="Фактическая сложность">${effortBtns}</div>
+              </div>
+              <div class="task-foot">
+                <span class="mu">Сложность ${k.d.toFixed(1)} из 5</span>
+                <button type="button" class="ghost sm task-del" data-a="del-task" data-v="${k.id}">Удалить</button>
               </div>
             </div>`;
-        }).join('') : `<div class="mu empty-state"><b>Пока нет заданий</b><span>Нажмите «+ Задание» или напишите ИИ-помощнику: «Лаба по C++ в пятницу сложная».</span><button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button></div>`}</div>`;
+        }).join('') : `<div class="card mu empty-state"><b>Заданий пока нет</b><span>Нажмите «+ Задание» или опишите работу в командной строке ИИ-помощника.</span><button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button></div>`}</div>`;
     },
     nav() {
         const w = wakeInfo();
@@ -2008,7 +2566,13 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         const chosen = routes[activeIdx] || routes[0];
         const totalWithBuf = chosen.mins + SAFETY_BUFFER;
 
-        return `<h1>Навигация</h1><p class="mu" style="margin-bottom:20px;">Выберите точку отправления и корпус — карта построит маршрут, а время подъёма и выхода пересчитается автоматически.</p>
+        return `<div class="page-head">
+ <div>
+   <h1>Навигация</h1>
+   <p class="mu">Маршрут до корпуса, время выхода из дома и свободные аудитории.</p>
+ </div>
+</div>
+${renderQuietCard()}
  <div class="nav-grid">
    <div class="card" style="padding:14px">
      <div class="row" style="margin-bottom:12px; padding: 0 6px;">
@@ -2090,7 +2654,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
 
      <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding: 0 4px;">
        <span class="mu" style="font-size: 12px;">В расчёт заложен запас +${SAFETY_BUFFER} мин на дорогу и вход.</span>
-       <a class="btn sm" href="${esc(ymap.external)}" target="_blank" rel="noopener" style="background:var(--blue); box-shadow:none;">Открыть в Яндекс.Картах ↗</a>
+       <a class="btn sm" href="${esc(ymap.external)}" target="_blank" rel="noopener">Открыть в Яндекс.Картах ↗</a>
      </div>
    </div>
 
@@ -2294,7 +2858,7 @@ function renderHeadmanModal() {
         <label>Тег объявления
           <select id="hm-tag">
             <option value="От старосты">От старосты</option>
-            <option value="Перенос пары">Перенос пары</option>
+            <option value="Перенос занятия">Перенос занятия</option>
             <option value="Зачёт / Экзамен">Зачёт / Экзамен</option>
             <option value="Важно">Важно</option>
           </select>
@@ -2623,7 +3187,10 @@ const A = {
             S.tab = v;
             render(true);
             scrollTo(0, 0);
-            if (v === 'nav') setTimeout(initInteractiveMap, 50);
+            if (v === 'nav') {
+                setTimeout(initInteractiveMap, 50);
+                loadFreeRooms(false);
+            }
         }
     },
     'pick-date'(v) {
@@ -2649,10 +3216,56 @@ const A = {
         if (v === 'teacher' && !S.knownTeachers.length) {
             fetchTeachersCatalog();
         }
+        if (v === 'session' && !Object.keys(S.remoteSessionDays || {}).length) {
+            S.sessionLoading = true;
+        }
         render();
         if (v !== 'uni' && (S.group || v === 'teacher')) {
             loadSchedule(S.group, v, formatDateIso(S.monthIdx, S.selectedDayNum));
         }
+    },
+    'att-mark'(v) {
+        const str = String(v || '');
+        const idx = str.lastIndexOf(':');
+        if (idx < 0) return;
+        const subject = decodeURIComponent(str.slice(0, idx));
+        const status = str.slice(idx + 1);
+        attMark(subject, status);
+    },
+    'export-ics'() {
+        const { ics, count } = buildScheduleIcs(7);
+        if (!count) return toast('В расписании на ближайшие 7 дней занятий нет');
+        downloadFile(`campustime-zanyatiya-${TODAY_ISO}.ics`, ics, 'text/calendar;charset=utf-8');
+        toast(`Файл календаря сохранён: занятий — ${count}`);
+    },
+    'export-window'(v) {
+        const parts = String(v || '').split('|');
+        const startIso = parts[0], endIso = parts[1];
+        if (!startIso || !endIso) return;
+        const days = parseIsoDate(endIso) && parseIsoDate(startIso)
+            ? Math.round((parseIsoDate(endIso) - parseIsoDate(startIso)) / 86400000) + 1
+            : (+parts[2] || 0);
+        downloadFile('campustime-svobodnoe-okno.ics', buildWindowIcs(startIso, endIso, days), 'text/calendar;charset=utf-8');
+        toast('Свободный интервал добавлен в файл календаря');
+    },
+    'show-window'(v) {
+        const iso = String(v || '');
+        if (!parseIsoDate(iso)) return;
+        const [y, mo, d] = iso.split('-').map(Number);
+        const idx = MONTHS.findIndex(m => m && m.year === y && m.month0 === mo - 1);
+        if (idx < 0) return toast('Этот месяц вне отображаемого диапазона календаря');
+        S.monthIdx = idx;
+        S.selectedDayNum = d;
+        render();
+    },
+    'quiet-refresh'() {
+        loadFreeRooms(true);
+    },
+    'day-card'() {
+        openDayCard();
+    },
+    'close-day-card'() {
+        closeDayCard();
     },
     'pick-teacher-item'(v) {
         S.selectedTeacher = v;
@@ -2725,8 +3338,13 @@ const A = {
     campus(v, b) {
         S.campusId = b.value;
         saveLocalState();
+        if (S.freeRooms && S.freeRooms.campus !== S.campusId) S.freeRooms = null;
+        S.freeRoomsLoading = false;
         render();
-        if (S.tab === 'nav') setTimeout(initInteractiveMap, 50);
+        if (S.tab === 'nav') {
+            setTimeout(initInteractiveMap, 50);
+            loadFreeRooms(false);
+        }
     },
     'pick-route'(v) {
         S.selectedRouteIdx = +v;
@@ -2804,7 +3422,7 @@ const A = {
         x.st = 'm';
         saveLocalState();
         render();
-        toast('Пара перенесена');
+        toast('Занятие перенесено');
     },
     cx(v) {
         const x = byId(v);
@@ -2812,20 +3430,24 @@ const A = {
         x.st = 'x';
         saveLocalState();
         render();
-        toast('Пара отменена');
+        toast('Занятие отменено');
     },
     fb(v) {
         const a = String(v || '').split(':');
         const k = S.tasks.find(t => t.id == a[0]);
         if (!k) return;
-        const delta = a[1] === 'easier' ? -0.5 : a[1] === 'harder' ? 0.5 : 0;
-        k.d = Math.max(1, Math.min(5, Number((k.d + delta).toFixed(1))));
-        k.lastFeedback = a[1] || '';
+        const key = fbKey(a[1]);
+        if (!FB_KEYS.includes(key)) return;
+        k.d = Math.max(1, Math.min(5, Number((k.d + FB_DELTA[key]).toFixed(1))));
+        const subj = k.c || 'Без предмета';
+        const cur = subjectCoeff(k);
+        S.subjectMultipliers[subj] = Math.max(0.7, Math.min(1.4, Number((cur + FB_SUBJ_DELTA[key]).toFixed(2))));
+        k.lastFeedback = key;
         k.n = (k.n || 0) + 1;
         saveLocalState();
         persistSessionToServer();
         render();
-        toast('Оценка учтена');
+        toast(`Оценка учтена: «${FB_LABELS[key]}»`);
     },
     ask(v) { askQuestion(v); },
     send() { askQuestion($('#q')?.value); },
@@ -2974,6 +3596,10 @@ const A = {
 };
 
 document.addEventListener('click', e => {
+    if (e.target.id === 'daycard-overlay') {
+        closeDayCard();
+        return;
+    }
     if (e.target.id === 'notif-overlay') {
         S.notifOpen = false;
         S.allRewardsOpen = false;
@@ -3006,7 +3632,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
     if (e.target.dataset?.a === 'set-accent-picker') {
         applyAccent(e.target.value);
-        try { localStorage.setItem('campustime_accent', e.target.value); } catch (_) { }
+        try { localStorage.setItem('campustime_accent_v2', e.target.value); } catch (_) { }
         return;
     }
     if (e.target.id === 'reg-group-input') {
@@ -3084,6 +3710,7 @@ document.addEventListener('change', e => {
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+        if (S.dayCardOpen) closeDayCard();
         if (S.notifOpen) {
             S.notifOpen = false;
             S.allRewardsOpen = false;
@@ -3346,7 +3973,7 @@ document.addEventListener('input', e => {
         const savedTheme = localStorage.getItem('campustime_theme');
         applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'dark');
 
-        const savedAccent = localStorage.getItem('campustime_accent');
+        const savedAccent = localStorage.getItem('campustime_accent_v2');
         if (savedAccent) applyAccent(savedAccent);
     } catch (_) {
         applyTheme('dark');

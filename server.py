@@ -935,7 +935,7 @@ def _fetch_uni_events(force=False):
                     "text": desc,
                     "url": link,
                     "image": img,
-                    "source": "Внеучебка · Мосполитех",
+                    "source": "Мосполитех",
                 }
             )
         if items:
@@ -960,6 +960,285 @@ def uni_events():
             "url": "https://mospolytech.ru/events/",
         }
     )
+
+
+_ROOM_SCAN_LOCK = threading.Lock()
+_ROOM_SCAN = {
+    "date": "",
+    "run": 0,
+    "loading": False,
+    "scanned": 0,
+    "failed": 0,
+    "total": 0,
+    "lessons": {},
+    "updated_at": "",
+    "finished": False,
+}
+
+
+def _moscow_now():
+    return datetime.utcnow() + timedelta(hours=3)
+
+
+def _parse_hhmm(value, default=None):
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", str(value or ""))
+    if not m:
+        return default
+    h, mi = int(m.group(1)), int(m.group(2))
+    if 0 <= h <= 23 and 0 <= mi <= 59:
+        return h * 60 + mi
+    return default
+
+
+def _parse_lesson_time(text):
+    m = re.search(r"(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})", str(text or ""))
+    if not m:
+        return None
+    s = _parse_hhmm(m.group(1))
+    e = _parse_hhmm(m.group(2))
+    if s is None or e is None or e <= s:
+        return None
+    return s, e
+
+
+def _room_campus(room):
+    r = str(room or "").strip().lower()
+    if "михалков" in r or r.startswith("мк"):
+        return "mk"
+    if "корчагин" in r or r.startswith("пк"):
+        return "pk"
+    if "пряниш" in r or r.startswith("пр"):
+        return "pr"
+    if "автозавод" in r or r.startswith("ав"):
+        return "av"
+    return "bs"
+
+
+def _room_display(room):
+    r = re.sub(r"\s+", " ", str(room or "").strip())
+    r = r.strip(".-–— ")
+    return r or str(room or "").strip()
+
+
+def _room_key(room):
+    r = _room_display(room).lower()
+    r = re.sub(r"^ауд\.?\s*", "", r)
+    r = re.sub(r"[.\-–—\"'«»()]", "", r)
+    r = re.sub(r"\s+", " ", r).strip()
+    return r
+
+
+def _room_scan_targets(user_group=""):
+    try:
+        all_groups = list(_fetch_all_groups())
+    except Exception:
+        all_groups = []
+    targets = []
+    ug = (user_group or "").strip()
+    if ug:
+        targets.append(ug)
+    if all_groups:
+        step = max(1, len(all_groups) // 41)
+        for idx in range(0, len(all_groups), step):
+            g = all_groups[idx]
+            if g and g not in targets:
+                targets.append(g)
+            if len(targets) >= 42:
+                break
+    return targets
+
+
+def _room_scan_worker(date_iso, run_id):
+    try:
+        target_date = datetime.strptime(date_iso, "%Y-%m-%d").date()
+    except ValueError:
+        with _ROOM_SCAN_LOCK:
+            if _ROOM_SCAN.get("run") == run_id:
+                _ROOM_SCAN["loading"] = False
+                _ROOM_SCAN["finished"] = True
+        return
+
+    with _ROOM_SCAN_LOCK:
+        targets = list(_ROOM_SCAN.get("targets") or [])
+
+    def fetch_one(group):
+        try:
+            raw = _get_group_schedule(group, False)
+            if not raw:
+                return group, None
+            sch = Schedule(raw)
+            extracted = _extract_lessons_for_date(sch, target_date)
+            items = []
+            for lesson in extracted:
+                tr = _parse_lesson_time(lesson.get("time", ""))
+                if not tr:
+                    continue
+                for room in lesson.get("audience") or []:
+                    room_s = str(room).strip()
+                    if room_s:
+                        items.append({"room": room_s, "s": tr[0], "e": tr[1]})
+            return group, items
+        except Exception:
+            return group, None
+
+    success = 0
+    failed = 0
+    try:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for group, items in pool.map(fetch_one, targets):
+                with _ROOM_SCAN_LOCK:
+                    if _ROOM_SCAN.get("run") != run_id:
+                        return
+                    if items is None:
+                        failed += 1
+                        _ROOM_SCAN["failed"] = failed
+                    else:
+                        success += 1
+                        _ROOM_SCAN["lessons"][group] = items
+                        _ROOM_SCAN["scanned"] = success
+    except Exception as exc:
+        print(f"!!! Ошибка сканирования аудиторий: {exc}")
+    with _ROOM_SCAN_LOCK:
+        if _ROOM_SCAN.get("run") == run_id:
+            _ROOM_SCAN["loading"] = False
+            _ROOM_SCAN["finished"] = True
+            _ROOM_SCAN["updated_at"] = _moscow_now().isoformat(timespec="seconds")
+
+
+def _ensure_room_scan(date_iso, user_group, force):
+    with _ROOM_SCAN_LOCK:
+        same_date = _ROOM_SCAN.get("date") == date_iso
+        loading = _ROOM_SCAN.get("loading")
+        if same_date and (loading or (not force and _ROOM_SCAN.get("finished"))):
+            return
+    if api is None or Schedule is None:
+        with _ROOM_SCAN_LOCK:
+            _ROOM_SCAN.update(
+                {
+                    "date": date_iso,
+                    "loading": False,
+                    "finished": True,
+                    "scanned": 0,
+                    "failed": 1,
+                    "total": 0,
+                    "lessons": {},
+                    "targets": [],
+                    "updated_at": _moscow_now().isoformat(timespec="seconds"),
+                }
+            )
+        return
+    targets = _room_scan_targets(user_group)
+    with _ROOM_SCAN_LOCK:
+        if _ROOM_SCAN.get("date") == date_iso and _ROOM_SCAN.get("loading"):
+            return
+        run_id = int(_ROOM_SCAN.get("run") or 0) + 1
+        _ROOM_SCAN.update(
+            {
+                "date": date_iso,
+                "run": run_id,
+                "loading": True,
+                "finished": False,
+                "scanned": 0,
+                "failed": 0,
+                "total": len(targets),
+                "lessons": {},
+                "targets": targets,
+                "updated_at": "",
+            }
+        )
+    threading.Thread(
+        target=_room_scan_worker, args=(date_iso, run_id), daemon=True
+    ).start()
+
+
+@app.route("/api/rooms/free")
+def free_rooms():
+    campus = (request.args.get("campus") or "bs").strip().lower()
+    if campus not in ("bs", "pk", "av", "pr", "mk"):
+        campus = "bs"
+    now_msk = _moscow_now()
+    date_iso = (request.args.get("date") or "").strip()
+    try:
+        datetime.strptime(date_iso, "%Y-%m-%d")
+    except ValueError:
+        date_iso = now_msk.strftime("%Y-%m-%d")
+    at_raw = request.args.get("at")
+    at_min = _parse_hhmm(at_raw, now_msk.hour * 60 + now_msk.minute)
+    try:
+        duration = int(request.args.get("duration") or 90)
+    except ValueError:
+        duration = 90
+    duration = max(30, min(180, duration))
+    end_min = at_min + duration
+    at_label = f"{at_min // 60:02d}:{at_min % 60:02d}"
+    end_label = f"{(end_min // 60) % 24:02d}:{end_min % 60:02d}"
+
+    user_group = (request.args.get("group") or "").strip()
+    force = request.args.get("refresh") == "1"
+    _ensure_room_scan(date_iso, user_group, force)
+
+    with _ROOM_SCAN_LOCK:
+        snap = {
+            "date": _ROOM_SCAN.get("date") or "",
+            "loading": bool(_ROOM_SCAN.get("loading")),
+            "scanned": int(_ROOM_SCAN.get("scanned") or 0),
+            "failed": int(_ROOM_SCAN.get("failed") or 0),
+            "total": int(_ROOM_SCAN.get("total") or 0),
+            "finished": bool(_ROOM_SCAN.get("finished")),
+            "updated_at": _ROOM_SCAN.get("updated_at") or "",
+            "lessons": {
+                g: list(v) for g, v in (_ROOM_SCAN.get("lessons") or {}).items()
+            }
+            if _ROOM_SCAN.get("date") == date_iso
+            else {},
+        }
+
+    response = {
+        "campus": campus,
+        "date": date_iso,
+        "at": at_label,
+        "duration": duration,
+        "until": end_label,
+        "loading": snap["loading"],
+        "scanned": snap["scanned"],
+        "total": snap["total"],
+        "updated_at": snap["updated_at"],
+        "rooms": [],
+        "error": "",
+    }
+
+    if snap["date"] != date_iso or not snap["finished"]:
+        if snap["finished"] and snap["scanned"] == 0 and snap["failed"] > 0:
+            response["error"] = "Расписание групп временно недоступно. Попробуйте обновить позже."
+        return jsonify(response)
+
+    if snap["scanned"] == 0 and snap["failed"] > 0:
+        response["error"] = "Расписание групп временно недоступно. Попробуйте обновить позже."
+        return jsonify(response)
+
+    seen = {}
+    busy = set()
+    for items in snap["lessons"].values():
+        for lesson in items:
+            room = lesson["room"]
+            if _room_campus(room) != campus:
+                continue
+            key = _room_key(room)
+            if not key:
+                continue
+            if key not in seen:
+                seen[key] = _room_display(room)
+            if lesson["s"] < end_min and lesson["e"] > at_min:
+                busy.add(key)
+
+    free = [
+        {"room": seen[key], "freeUntil": end_label, "campus": campus}
+        for key in seen
+        if key not in busy
+    ]
+    free.sort(key=lambda x: (len(x["room"]), x["room"].casefold()))
+    response["rooms"] = free[:40]
+    return jsonify(response)
 
 
 @app.route("/schedule")
