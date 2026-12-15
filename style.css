@@ -8021,19 +8021,19 @@ textarea:hover {
     color: var(--mu);
 }
 
-/* ---------- Desktop calibrated scale (1.25x), short viewport guard ---------- */
+/* ---------- Desktop calibrated scale (1.12x), short viewport guard ---------- */
 @media (min-width: 900px) {
     html {
-        zoom: 1.25;
+        zoom: 1.12;
     }
 
     #app {
-        min-height: calc(100vh / 1.25);
+        min-height: calc(100vh / 1.12);
     }
 
     aside {
-        height: calc(100vh / 1.25) !important;
-        max-height: calc(100vh / 1.25) !important;
+        height: calc(100vh / 1.12) !important;
+        max-height: calc(100vh / 1.12) !important;
     }
 
     #daycard-overlay,
@@ -8043,8 +8043,8 @@ textarea:hover {
         left: 0;
         right: auto;
         bottom: auto;
-        width: calc(100vw / 1.25);
-        height: calc(100vh / 1.25);
+        width: calc(100vw / 1.12);
+        height: calc(100vh / 1.12);
     }
 }
 
@@ -8349,5 +8349,434 @@ textarea:hover {
 
     .stat b {
         font-size: 19px;
+    }
+}
+
+/* ==========================================================================
+   CAMPUS TIME DESIGN SYSTEM v4 — flat calm surfaces, accent personalization
+   ========================================================================== */
+
+:root,
+:root[data-theme] {
+    --acc2: color-mix(in srgb, var(--acc) 58%, #6366F1);
+    --rd: var(--acc);
+    --rd-light: color-mix(in srgb, var(--acc) 13%, transparent);
+    --pur: var(--acc2);
+    --pur-light: color-mix(in srgb, var(--acc2) 13%, transparent);
+}
+
+/* Clean page background driven by accent (no hardcoded green/blue glows) */
+html {
+    background: var(--bg) !important;
+}
+
+body {
+    background-color: var(--bg) !important;
+    background-image: radial-gradient(900px 520px at 85% -8%, color-mix(in srgb, var(--acc) 8%, transparent), transparent 64%) !important;
+    background-attachment: fixed !important;
+    background-repeat: no-repeat !important;
+}
+
+:root[data-theme="light"] body {
+    background-color: var(--bg) !important;
+    background-image: radial-gradient(900px 520px at 85% -8%, color-mix(in srgb, var(--acc) 6%, transparent), transparent 64%) !important;
+}
+
+/* Shell: flat in every theme; light theme stays light */
+aside {
+    background: var(--sf) !important;
+    border-right: 1px solid var(--ln);
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+.topbar {
+    background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
+    box-shadow: none !important;
+}
+
+#nav button.on {
+    background: color-mix(in srgb, var(--acc) 13%, transparent) !important;
+    background-image: none !important;
+    color: var(--acc) !important;
+    box-shadow: none !important;
+}
+
+#nav button.on svg {
+    color: var(--acc) !important;
+}
+
+/* Cards, panels: flat surfaces, no sheen, no glow */
+.card,
+.growth-panel,
+.form-card {
+    background-color: var(--sf) !important;
+    background-image: none !important;
+    border: 1px solid var(--ln);
+    box-shadow: none !important;
+}
+
+:root[data-theme="light"] .card,
+:root[data-theme="light"] .growth-panel,
+:root[data-theme="light"] .form-card {
+    background-image: none !important;
+    box-shadow: none !important;
+}
+
+/* Primary button: solid accent with a barely-there blend, no glow */
+.btn {
+    background-color: var(--acc) !important;
+    background-image: linear-gradient(135deg, var(--acc) 0%, color-mix(in srgb, var(--acc) 76%, var(--acc2)) 100%) !important;
+    box-shadow: none !important;
+}
+
+.btn:hover {
+    filter: brightness(1.08);
+    box-shadow: none !important;
+}
+
+.ghost {
+    background: transparent !important;
+    border: 1px solid var(--ln);
+}
+
+.ghost:hover {
+    background: var(--s2) !important;
+    border-color: var(--ln-strong);
+}
+
+input,
+select,
+textarea {
+    background: var(--s2);
+    border: 1px solid var(--ln);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: color-mix(in srgb, var(--acc) 60%, var(--ln));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 14%, transparent);
+}
+
+.mode-switch {
+    background: var(--s2);
+    border-color: var(--ln);
+}
+
+.mode-btn.on {
+    background: var(--sf) !important;
+    background-image: none !important;
+    color: var(--tx) !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18) !important;
+}
+
+:root[data-theme="light"] .mode-btn.on {
+    box-shadow: 0 1px 2px rgba(20, 26, 40, 0.12) !important;
+}
+
+/* Stats: clean flat cards with colored icon/border only */
+.stat {
+    background: var(--sf) !important;
+    background-image: none !important;
+    border: 1px solid var(--ln) !important;
+    box-shadow: none !important;
+}
+
+.stat:hover {
+    transform: none;
+}
+
+.stat-class {
+    border-color: color-mix(in srgb, var(--c-class) 26%, var(--ln)) !important;
+}
+
+.stat-deadline {
+    border-color: color-mix(in srgb, var(--c-deadline) 26%, var(--ln)) !important;
+}
+
+.stat-event {
+    border-color: color-mix(in srgb, var(--c-event) 26%, var(--ln)) !important;
+}
+
+.stat-class .ico,
+.stat-deadline .ico,
+.stat-event .ico {
+    box-shadow: none !important;
+}
+
+/* Category arc: solid color, no gradient sheen and no glow */
+.ev,
+.dl,
+.card.task,
+.zone-card {
+    background-image: none !important;
+}
+
+.ev {
+    background: color-mix(in srgb, var(--s2) 68%, var(--sf)) !important;
+    border: 1px solid var(--ln);
+}
+
+.ev:hover {
+    background: color-mix(in srgb, var(--cat, var(--c-class)) 6%, var(--s2)) !important;
+    border-color: color-mix(in srgb, var(--cat, var(--c-class)) 38%, var(--ln));
+}
+
+.ev.hl {
+    background: color-mix(in srgb, var(--cat, var(--c-class)) 8%, var(--s2)) !important;
+    border-color: color-mix(in srgb, var(--cat, var(--c-class)) 38%, var(--ln));
+    box-shadow: none;
+}
+
+.ev::before,
+.dl::before,
+.card.task::before {
+    background: var(--cat, var(--c-class)) !important;
+    box-shadow: none !important;
+}
+
+.dl {
+    background: color-mix(in srgb, var(--s2) 68%, var(--sf)) !important;
+    border: 1px solid var(--ln);
+}
+
+.card.task {
+    background: var(--sf) !important;
+    border: 1px solid var(--ln) !important;
+    box-shadow: none !important;
+}
+
+.card.task:hover {
+    border-color: color-mix(in srgb, var(--cat) 34%, var(--ln)) !important;
+}
+
+.card.task.overdue {
+    border-color: color-mix(in srgb, var(--c-deadline) 42%, var(--ln)) !important;
+}
+
+.card.task.done::before {
+    box-shadow: none !important;
+}
+
+.task-bar i,
+.tasks-summary-bar i {
+    background-image: none !important;
+    box-shadow: none !important;
+}
+
+.task-bar i {
+    background: var(--c-deadline) !important;
+}
+
+.tasks-summary-bar i {
+    background: var(--c-event) !important;
+}
+
+/* AI command & confirm cards: flat */
+.ai-command {
+    background: var(--sf) !important;
+    background-image: none !important;
+    border: 1px solid var(--ln-strong);
+    box-shadow: none !important;
+}
+
+.ai-confirm {
+    background-color: color-mix(in srgb, var(--c-deadline) 6%, var(--sf)) !important;
+    background-image: none !important;
+}
+
+.ai-confirm.event {
+    background-color: color-mix(in srgb, var(--c-event) 6%, var(--sf)) !important;
+    background-image: none !important;
+}
+
+/* Study zones: flat cards, solid arcs */
+.campus-chip.on {
+    background: var(--acc) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+}
+
+.zone-card {
+    background: color-mix(in srgb, var(--s2) 64%, var(--sf)) !important;
+    border: 1px solid var(--ln);
+}
+
+.zone-card::before {
+    background: var(--zone-c) !important;
+    box-shadow: none !important;
+}
+
+.zone-type-dot {
+    box-shadow: none !important;
+}
+
+.quiet-room {
+    background: color-mix(in srgb, var(--s2) 64%, var(--sf));
+    box-shadow: none !important;
+}
+
+/* Achievements: 3D sticker as darkened accent background, no emoji icons */
+.reward-tile {
+    --rw: var(--acc);
+    position: relative;
+    overflow: visible;
+    min-height: 136px;
+    padding: 13px 14px 13px 16px;
+    background: var(--s2) !important;
+    border: 1px solid var(--ln);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    text-align: left;
+    gap: 3px;
+    cursor: default;
+    transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.reward-tile.kind-bolt {
+    --rw: #F59E0B;
+}
+
+.reward-tile.kind-fire {
+    --rw: #FB5A48;
+}
+
+.reward-tile.kind-check {
+    --rw: #22C55E;
+}
+
+.reward-tile.kind-plan {
+    --rw: #6366F1;
+}
+
+.reward-tile.kind-books {
+    --rw: #0EA5E9;
+}
+
+.reward-tile.kind-route {
+    --rw: #C026D3;
+}
+
+.reward-tile:hover,
+.reward-tile:focus-visible {
+    border-color: color-mix(in srgb, var(--rw) 52%, var(--ln));
+    transform: translateY(-2px);
+    z-index: 5;
+}
+
+.reward-tile::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 14px;
+    bottom: 14px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--rw);
+    opacity: 0.85;
+}
+
+.reward-sticker {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.reward-sticker svg {
+    position: absolute;
+    right: -16px;
+    top: -18px;
+    width: 80px;
+    height: 80px;
+    transform: rotate(-8deg);
+    opacity: 0.9;
+    filter: brightness(0.84) saturate(1.08);
+}
+
+:root[data-theme="light"] .reward-sticker svg {
+    opacity: 0.86;
+    filter: brightness(0.94) saturate(1.04);
+}
+
+.reward-kicker {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--mu);
+}
+
+.reward-kicker::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--rw);
+    flex: none;
+}
+
+.reward-title {
+    position: relative;
+    z-index: 1;
+    max-width: 100%;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--tx);
+    line-height: 1.25;
+    text-align: left;
+}
+
+.reward-popover {
+    background: #141824;
+    color: #F4F5FA;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="light"] .reward-popover {
+    background: #171B2A;
+    color: #F4F5FA;
+}
+
+/* Light theme: light sidebar, visible black logo, calm surfaces */
+:root[data-theme="light"] aside {
+    background: var(--sf) !important;
+    border-right: 1px solid var(--ln);
+}
+
+:root[data-theme="light"] .topbar {
+    background: color-mix(in srgb, var(--bg) 86%, transparent) !important;
+}
+
+:root[data-theme="light"] .mp-logo-img {
+    filter: none;
+}
+
+@media (max-width: 768px) {
+    .reward-tile {
+        min-height: 132px;
+    }
+
+    .reward-sticker svg {
+        width: 78px;
+        height: 78px;
+    }
+
+    aside {
+        background: var(--sf) !important;
     }
 }

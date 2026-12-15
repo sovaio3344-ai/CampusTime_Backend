@@ -136,8 +136,9 @@ function applyTheme(themeName) {
 
 function applyAccent(hex) {
     if (!hex) return;
-    document.documentElement.style.setProperty('--acc', hex);
-    document.documentElement.style.setProperty('--acc2', hex);
+    const rootEl = document.documentElement;
+    rootEl.style.setProperty('--acc', hex);
+    rootEl.style.removeProperty('--acc2');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', hex);
     try { localStorage.setItem('campustime_accent_v2', hex); } catch (_) { }
@@ -212,39 +213,61 @@ const pl = (n, a) => a[n % 10 == 1 && n % 100 != 11 ? 0 : (n % 10 > 1 && n % 10 
 const SAFETY_BUFFER = 5;
 const STREAK_DAYS = 4;
 
-function rewardSvg(kind) {
-    if (kind === 'bolt') {
-        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-          <path d="M16 3L6 16h7l-1 9 10-13h-7l1-9z" fill="#F59E0B" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round"/>
-        </svg>`;
+const REWARD_STICKERS = {
+    bolt: {
+        c1: '#FFE08A', c2: '#FFB224', c3: '#D95F00', s1: '#9A4A06', s2: '#4A1D02',
+        glyph: `<path d="M65 29 42 60h13l-4 24 23-34H60l5-21z"/>`
+    },
+    fire: {
+        c1: '#FFB08F', c2: '#FF5A3C', c3: '#C81E4A', s1: '#9F1239', s2: '#4C0519',
+        glyph: `<path d="M59 27c1 9-4 14-8 18-4 4-7 9-7 15 0 9 7 15 15 15 9 0 16-7 16-16 0-8-5-14-10-19 0 4-2 7-4 9-1-8-1-15-2-22z"/>`
+    },
+    check: {
+        c1: '#9BF0B4', c2: '#2BC766', c3: '#0B8A5A', s1: '#065F46', s2: '#022C22',
+        glyph: `<path d="M40 57l12 12 26-28" fill="none" stroke="#FDFDFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`
+    },
+    plan: {
+        c1: '#B4BFFF', c2: '#6675FF', c3: '#4338CA', s1: '#3730A3', s2: '#1E1B4B',
+        glyph: `<rect x="38" y="29" width="40" height="52" rx="9"/><rect x="48" y="24" width="20" height="10" rx="5"/><rect x="46" y="42" width="24" height="5" rx="2.5" fill="rgba(0,0,0,.28)"/><rect x="46" y="53" width="24" height="5" rx="2.5" fill="rgba(0,0,0,.28)"/><rect x="46" y="64" width="15" height="5" rx="2.5" fill="rgba(0,0,0,.28)"/>`
+    },
+    books: {
+        c1: '#7DD3FC', c2: '#0EA5E9', c3: '#0369A1', s1: '#075985', s2: '#082F49',
+        glyph: `<rect x="34" y="31" width="17" height="50" rx="4"/><rect x="55" y="26" width="17" height="55" rx="4"/><rect x="76" y="35" width="13" height="46" rx="4" transform="rotate(8 82 58)"/><rect x="39" y="41" width="7" height="4" rx="2" fill="rgba(0,0,0,.25)"/><rect x="60" y="37" width="7" height="4" rx="2" fill="rgba(0,0,0,.25)"/><rect x="60" y="72" width="7" height="4" rx="2" fill="rgba(0,0,0,.25)"/>`
+    },
+    route: {
+        c1: '#F0ABFC', c2: '#D946EF', c3: '#A21CAF', s1: '#86198F', s2: '#4A044E',
+        glyph: `<path d="M58 25c-13 0-23 10-23 23 0 17 23 35 23 35s23-18 23-35c0-13-10-23-23-23z"/><circle cx="58" cy="48" r="8" fill="rgba(0,0,0,.28)"/>`
     }
-    if (kind === 'fire') {
-        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-          <path d="M14.5 3.5c.6 4.4-2.5 6.8-4.5 9.2-1.8 2.1-2.5 4.3-2.5 6.3 0 3.9 3.1 6.5 6.8 6.5 4.1 0 7.2-2.9 7.2-7.1 0-3.7-2.4-6.7-5.2-8.7.3 1.8-.4 3.2-1.5 3.9.4-2.3.1-3.8-2.8-5.1z" fill="#EC2550" stroke="#B91C3C" stroke-width="2.3" stroke-linejoin="round"/>
-          <path d="M14.3 23.5c-2 0-3.4-1.3-3.4-3.1 0-1.9 1.7-3.4 3.4-4.7 1.7 1.3 3.4 2.8 3.4 4.7 0 1.8-1.4 3.1-3.4 3.1z" fill="#FF9E2C"/>
-        </svg>`;
-    }
-    if (kind === 'check') {
-        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-          <rect x="4" y="4" width="20" height="20" rx="6" fill="#22C55E" stroke="#15803D" stroke-width="2.3"/>
-          <path d="M9.5 14.2l3 3 6-6.4" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>`;
-    }
-    if (kind === 'plan') {
-        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-          <rect x="6" y="4" width="16" height="20" rx="4" fill="#6366F1" stroke="#4338CA" stroke-width="2.3"/>
-          <path d="M10 10h8M10 14h8M10 18h5" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
-        </svg>`;
-    }
-    if (kind === 'books') {
-        return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-          <rect x="4" y="6" width="9" height="16" rx="2.5" fill="#0EA5E9" stroke="#0369A1" stroke-width="2.2"/>
-          <rect x="15" y="6" width="9" height="16" rx="2.5" fill="#A855F7" stroke="#7E22CE" stroke-width="2.2"/>
-        </svg>`;
-    }
-    return `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-      <circle cx="14" cy="14" r="10" fill="#EC4899" stroke="#BE185D" stroke-width="2.3"/>
-      <path d="M10 14l2.8 2.8L18 11.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+};
+
+function rewardSticker(kind) {
+    const k = REWARD_STICKERS[kind] ? kind : 'check';
+    const m = REWARD_STICKERS[k];
+    return `<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="rws-${k}-face" x1="24" y1="14" x2="94" y2="100" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="${m.c1}"/>
+          <stop offset=".5" stop-color="${m.c2}"/>
+          <stop offset="1" stop-color="${m.c3}"/>
+        </linearGradient>
+        <linearGradient id="rws-${k}-side" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="${m.s1}"/>
+          <stop offset="1" stop-color="${m.s2}"/>
+        </linearGradient>
+        <radialGradient id="rws-${k}-gloss" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(36 24) rotate(52) scale(62 44)">
+          <stop offset="0" stop-color="#fff" stop-opacity=".58"/>
+          <stop offset=".55" stop-color="#fff" stop-opacity=".08"/>
+          <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="rws-${k}-emb" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="1.6" dy="2.8" stdDeviation="1.3" flood-color="#000" flood-opacity=".38"/>
+        </filter>
+      </defs>
+      <rect x="20" y="21" width="84" height="84" rx="27" fill="url(#rws-${k}-side)"/>
+      <rect x="16" y="14" width="84" height="84" rx="27" fill="url(#rws-${k}-face)" stroke="rgba(255,255,255,.45)" stroke-width="1.6"/>
+      <rect x="20" y="18" width="76" height="76" rx="23" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.2"/>
+      <rect x="16" y="14" width="84" height="84" rx="27" fill="url(#rws-${k}-gloss)"/>
+      <g fill="#FDFDFF" filter="url(#rws-${k}-emb)">${m.glyph}</g>
     </svg>`;
 }
 
@@ -3130,7 +3153,7 @@ ${renderQuietCard()}
       <input type="file" id="avatar-file" accept="image/*" hidden>
     </div>
     <b style="font-size:20px; margin-top:4px;">${esc(S.userName)}</b>
-    <span class="mu" style="font-size:14px;">Группа ${esc(S.group)} · 1 курс · 🔥 Серия ${STREAK_DAYS} дн.</span>
+    <span class="mu" style="font-size:14px;">Группа ${esc(S.group)} · 1 курс · Серия ${STREAK_DAYS} дн.</span>
  </div>
  <div class="cols">
     <div class="card">
@@ -3171,8 +3194,9 @@ ${renderQuietCard()}
                 <button type="button" class="link" data-a="show-all-rewards">Показать все</button>
             </div>
             <div class="rewards-grid">
-                ${visibleRewards.map(r => `<div class="reward-tile" tabindex="0">
-                    <div class="reward-sq">${rewardSvg(r.kind)}</div>
+                ${visibleRewards.map(r => `<div class="reward-tile kind-${esc(r.kind)}" tabindex="0">
+                    <span class="reward-sticker" aria-hidden="true">${rewardSticker(r.kind)}</span>
+                    <span class="reward-kicker">Достижение</span>
                     <span class="reward-title">${esc(r.title)}</span>
                     <div class="reward-popover">${esc(r.tip)}</div>
                 </div>`).join('')}
@@ -3202,8 +3226,9 @@ function renderAllRewardsModal() {
         <button type="button" class="ghost" data-a="close-notifs">✕</button>
       </div>
       <div class="modal-rewards-grid">
-        ${REWARDS.map(r => `<div class="reward-tile" tabindex="0">
-          <div class="reward-sq">${rewardSvg(r.kind)}</div>
+        ${REWARDS.map(r => `<div class="reward-tile kind-${esc(r.kind)}" tabindex="0">
+          <span class="reward-sticker" aria-hidden="true">${rewardSticker(r.kind)}</span>
+          <span class="reward-kicker">Достижение</span>
           <span class="reward-title">${esc(r.title)}</span>
           <div class="reward-popover">${esc(r.tip)}</div>
         </div>`).join('')}
