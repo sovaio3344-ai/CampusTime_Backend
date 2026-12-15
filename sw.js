@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mospoly-portal-v7';
+const CACHE_NAME = 'mospoly-portal-v8';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './assets/putin.jpg'];
 
 self.addEventListener('install', event => {

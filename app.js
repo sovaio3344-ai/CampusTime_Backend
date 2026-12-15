@@ -19,8 +19,8 @@ const TODAY_ISO = isoOfDate(new Date());
 const STORAGE_KEY = 'campustime_state_v1';
 const THEMES = ['light', 'dark', 'obsidian', 'forest'];
 const ACCENT_SWATCHES = [
-    '#EC2550', '#9164C9', '#2C5BBA', '#16A34A',
-    '#EA580C', '#0891B2', '#DB2777', '#4F46E5'
+    '#6C7BFF', '#EC2550', '#9164C9', '#2C5BBA',
+    '#16A34A', '#0891B2', '#EA580C', '#DB2777'
 ];
 
 const RU_MONTHS = [
@@ -361,7 +361,10 @@ const S = {
     notifOpen: false,
     headmanOpen: false,
     allRewardsOpen: false,
-    activeGraphDay: 2,
+    activeGraphDay: null,
+    prepMins: 40,
+    uniEvents: [],
+    uniLoaded: false,
     subjectMultipliers: {
         'Программирование': 1.0,
         'Офисные приложения': 1.0
@@ -410,6 +413,7 @@ function saveLocalState() {
             role: S.role,
             taskSort: S.taskSort,
             aiScenario: S.aiScenario,
+            prepMins: S.prepMins,
             subjectMultipliers: S.subjectMultipliers,
             notifs: S.notifs,
             ev: S.ev.filter(e => e && e.k === 'own'),
@@ -428,6 +432,7 @@ function loadLocalState() {
         ['userName', 'group', 'dormId', 'campusId', 'customHome', 'role', 'taskSort', 'aiScenario'].forEach(k => {
             if (p[k] !== undefined) S[k] = p[k];
         });
+        if (p.prepMins !== undefined) S.prepMins = [20, 30, 40, 60].includes(+p.prepMins) ? +p.prepMins : 40;
         if (p.subjectMultipliers && typeof p.subjectMultipliers === 'object') {
             S.subjectMultipliers = { ...S.subjectMultipliers, ...p.subjectMultipliers };
         }
@@ -781,8 +786,49 @@ function filteredTeachers() {
     return pool.filter(t => t.full.toLowerCase().includes(q) || t.short.toLowerCase().includes(q)).slice(0, 10);
 }
 
+function uniEventsForIso(iso) {
+    return (S.uniEvents || [])
+        .filter(u => u && u.dateIso === iso)
+        .map((u, idx) => ({
+            id: `uni-${u.id || idx}`,
+            d: 0,
+            s: '',
+            e: '',
+            t: u.title || 'Мероприятие',
+            r: u.source || 'Внеучебка · Мосполитех',
+            k: 'uni',
+            st: '',
+            rep: '',
+            w: 0,
+            dateIso: iso,
+            ty: 'Внеучебка',
+            desc: u.text || '',
+            url: u.url || '',
+            img: u.image || ''
+        }));
+}
+
+async function loadUniEvents() {
+    try {
+        const res = await fetch('/api/events');
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data.events) ? data.events : [];
+        S.uniEvents = list;
+        S.uniLoaded = true;
+        if (S.userName && S.group) render();
+    } catch (_) {
+        S.uniLoaded = true;
+    }
+}
+
 function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
     const iso = formatDateIso(monthIdx, dayNum);
+    const wd = weekdayForDate(monthIdx, dayNum);
+    const uni = mode === 'teacher' ? [] : uniEventsForIso(iso).map(x => ({ ...x, d: wd }));
+
+    if (mode === 'uni') return sorted(uni);
+
     const remoteMap = mode === 'session'
         ? S.remoteSessionDays
         : mode === 'teacher'
@@ -793,13 +839,12 @@ function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
         const mapped = remoteMap[iso].map((item, idx) => ({
             ...remoteItemToEvent(item, iso, idx),
             id: `rem-${mode}-${iso}-${idx}`,
-            d: weekdayForDate(monthIdx, dayNum)
+            d: wd
         }));
         const customOwn = mode === 'teacher' ? [] : S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
-        return sorted([...mapped, ...customOwn]);
+        return sorted([...mapped, ...customOwn, ...uni]);
     }
 
-    const wd = weekdayForDate(monthIdx, dayNum);
     if (mode === 'teacher') {
         const needle = (S.selectedTeacher || S.teacherInput || '').trim().toLowerCase();
         if (!needle) return [];
@@ -809,13 +854,13 @@ function eventsForDate(monthIdx, dayNum, mode = S.calMode) {
     if (mode === 'session') {
         const baseSess = S.sessionEv.filter(x => x.d === wd);
         const customSess = S.ev.filter(x => x.k === 'own' && x.dateIso === iso);
-        return sorted([...baseSess, ...customSess]);
+        return sorted([...baseSess, ...customSess, ...uni]);
     }
     const wBucket = weekBucketForDate(monthIdx, dayNum);
     if (Object.keys(S.remoteStudyDays || {}).length) {
-        return sorted(S.ev.filter(x => x.k === 'own' && x.dateIso === iso));
+        return sorted([...S.ev.filter(x => x.k === 'own' && x.dateIso === iso), ...uni]);
     }
-    return sorted(S.ev.filter(x => x.d === wd && x.w === wBucket));
+    return sorted([...S.ev.filter(x => x.d === wd && x.w === wBucket), ...uni]);
 }
 
 function getGroupSuggestionsState() {
@@ -929,6 +974,7 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
     const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
     const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
     if (mode !== 'teacher' && !grp) return;
+    if (mode === 'uni') return;
 
     const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
     const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
@@ -1074,7 +1120,10 @@ function toast(t) {
     toast.h = setTimeout(() => e.classList.remove('on'), 2800);
 }
 
-const sorted = a => a.slice().sort((x, y) => (x.s < y.s ? -1 : x.s > y.s ? 1 : 0));
+const sorted = a => a.slice().sort((x, y) => {
+    const sx = x.s || '99:99', sy = y.s || '99:99';
+    return sx < sy ? -1 : sx > sy ? 1 : 0;
+});
 
 function subjectCoeff(task) {
     return S.subjectMultipliers[task.c] || 1.0;
@@ -1181,7 +1230,21 @@ const headmanControl = () => `
   ${S.role === 'm' ? `<button type="button" class="ghost" data-a="open-headman" style="justify-self:start; margin-top:4px;">Открыть панель старосты</button>` : ''}
 `;
 
-const evH = (x, hl) => `<li class="ev ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${x.ty ? `<em class="bd ${/лаб/i.test(x.ty) ? 'w' : ''}">${esc(x.ty)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+const evH = (x, hl) => {
+    if (x.k === 'uni') {
+        return `<li class="ev uni">
+          <div class="b">
+            <div class="ev-uni-head"><b>${esc(x.t)}</b><em class="bd uni-bd">Внеучебка</em></div>
+            <div class="ev-uni-text">${esc(x.desc || 'Мероприятие Московского Политеха')}</div>
+            <div class="ev-uni-foot">
+              <span class="mu">${esc(x.r || 'Мосполитех')}</span>
+              ${x.url ? `<a class="link" href="${esc(x.url)}" target="_blank" rel="noopener">Подробнее ↗</a>` : ''}
+            </div>
+          </div>
+        </li>`;
+    }
+    return `<li class="ev ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${x.ty ? `<em class="bd ${/лаб/i.test(x.ty) ? 'w' : ''}">${esc(x.ty)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd">Своё событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips" style="margin-top:8px;"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+};
 
 function wakeInfo() {
     const tmr = new Date();
@@ -1191,10 +1254,58 @@ function wakeInfo() {
     const baseWay = baseTravelMins();
     const minsWay = travelMins();
     const res = S.off ? 20 : 10;
+    const prep = [20, 30, 40, 60].includes(+S.prepMins) ? +S.prepMins : 40;
     const rawDep = mins(p.s) - minsWay - res;
     const dep = floor5(rawDep);
-    const up = floor5(dep - 40);
-    return { p, baseWay, minsWay, res, dep, up };
+    const up = floor5(dep - prep);
+    return { p, baseWay, minsWay, res, dep, up, prep };
+}
+
+function workloadHours() {
+    const now = new Date();
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+    return Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+        const iso = isoOfDate(d);
+        let hrs = dayPairsForIso(iso).length * 1.5;
+        S.tasks.forEach(k => { if (k.dlIso === iso) hrs += Math.min(4, est(k) / 2); });
+        return Math.round(hrs * 10) / 10;
+    });
+}
+
+function freeSlotSuggestion() {
+    const top = ranked()[0];
+    if (!top) return null;
+    const needMin = Math.max(60, Math.min(240, Math.round(est(top) * 60)));
+    const slotLen = Math.min(120, needMin);
+    const now = new Date();
+    for (let off = 0; off < 5; off++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off);
+        const iso = isoOfDate(d);
+        const busy = sorted(dayPairsForIso(iso))
+            .map(p => [mins(p.s), mins(p.e)])
+            .filter(b => b[1] > b[0])
+            .sort((a, b) => a[0] - b[0]);
+        let cursor = off === 0
+            ? Math.max(9 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 30) * 30)
+            : 10 * 60;
+        const dayEnd = 22 * 60;
+        const windows = [];
+        busy.forEach(([bs, be]) => {
+            if (bs > cursor) windows.push([cursor, Math.min(bs, dayEnd)]);
+            cursor = Math.max(cursor, be);
+        });
+        if (cursor < dayEnd) windows.push([cursor, dayEnd]);
+        for (const [ws, we] of windows) {
+            const start = Math.ceil(ws / 15) * 15;
+            const end = Math.min(we, start + slotLen);
+            if (end - start >= 60) {
+                const label = off === 0 ? 'Сегодня' : off === 1 ? 'Завтра' : DAYS_SHORT[(d.getDay() + 6) % 7];
+                return { top, iso, label, start: fmt(start), end: fmt(end), needMin, slotLen };
+            }
+        }
+    }
+    return null;
 }
 
 function renderLightWorkloadChart(hoursList, activeIdx) {
@@ -1222,11 +1333,12 @@ function renderLightWorkloadChart(hoursList, activeIdx) {
 }
 
 function renderStudentGrowthStats() {
-    const feedbackCount = S.tasks.reduce((acc, t) => acc + Math.max(0, (t.n || 0) - 35), 0);
-    const skillGrowthPct = Math.min(96, 68 + feedbackCount * 4);
-    const pacePct = Math.min(95, 74 + STREAK_DAYS * 3);
-    const rewardProgressPct = Math.round((REWARDS.length / 8) * 100);
-    const calibrationPct = Math.min(98, 82 + feedbackCount * 3);
+    const totalEst = Number(S.tasks.reduce((acc, k) => acc + est(k), 0).toFixed(1));
+    const withFb = S.tasks.filter(k => k.lastFeedback).length;
+    const overdue = S.tasks.filter(k => { const d = taskDueDate(k); return d && d.getTime() < Date.now(); }).length;
+    const loadPct = Math.min(100, Math.round((totalEst / 20) * 100));
+    const fbPct = S.tasks.length ? Math.round((withFb / S.tasks.length) * 100) : 0;
+    const controlPct = S.tasks.length ? Math.max(0, 100 - Math.round((overdue / S.tasks.length) * 100)) : 100;
 
     const ring = (pct, color, valueText, title, desc) => {
         const c = 2 * Math.PI * 30;
@@ -1235,7 +1347,7 @@ function renderStudentGrowthStats() {
           <div class="stat-ring">
             <svg viewBox="0 0 76 76" width="76" height="76">
               <circle class="ring-track" cx="38" cy="38" r="30" fill="none" stroke="var(--ln)" stroke-width="7"/>
-              <circle class="ring-value" cx="38" cy="38" r="30" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${dash} ${c.toFixed(1)}" transform="rotate(-90 38 38)"/>
+              <circle class="ring-value" cx="38" cy="38" r="30" fill="none" style="--ring-color:${color}" stroke="${color}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${dash} ${c.toFixed(1)}" transform="rotate(-90 38 38)"/>
             </svg>
             <span>${esc(valueText)}</span>
           </div>
@@ -1246,16 +1358,16 @@ function renderStudentGrowthStats() {
         </div>`;
     };
 
-    return `<div class="card growth-panel" style="margin-top:16px;">
+    return `<div class="growth-panel">
       <div class="growth-header">
-        <h2>Динамика и прогресс</h2>
-        <span class="mu">Рост темпа, наград и точности оценки</span>
+        <h2>Твой прогресс</h2>
+        <span class="mu">Только реальные данные по заданиям</span>
       </div>
       <div class="growth-grid-2x2">
-        ${ring(skillGrowthPct, '#EC2550', `${skillGrowthPct}%`, 'Рост темпа и выносливости', 'Насколько уверенно закрываются учебные задачи с учётом практики и оценок сложности.')}
-        ${ring(pacePct, '#9164C9', `${STREAK_DAYS} дн.`, 'Серия учебных дней', 'Непрерывный ритм работы с расписанием, сроками и маршрутами до корпусов.')}
-        ${ring(rewardProgressPct, '#2C5BBA', `${REWARDS.length}/8`, 'Коллекция наград', 'Открытые разовые и количественные достижения за дисциплину и вовремя сданные работы.')}
-        ${ring(calibrationPct, '#16A34A', `${calibrationPct}%`, 'Калибровка оценок', 'Точность прогноза часов по предметам после твоих отметок «Легче / Сложнее».')}
+        ${ring(loadPct, 'var(--acc)', `${totalEst} ч`, 'Объём заданий', `Расчётная трудоёмкость ${S.tasks.length} ${pl(S.tasks.length, ['задание', 'задания', 'заданий'])} с учётом сложности и коэффициентов предметов.`)}
+        ${ring(fbPct, '#9164C9', `${withFb}/${S.tasks.length}`, 'Калибровка сложности', 'Отметьте «Было легче / сложнее» у задач — прогноз часов подстроится под вас.')}
+        ${ring(controlPct, '#16A34A', String(overdue), 'Дедлайны под контролем', overdue ? `${overdue} ${pl(overdue, ['задача просрочена', 'задачи просрочены', 'задач просрочено'])} — проверьте список заданий.` : 'Ни одна задача не просрочена — сроки под контролем.')}
+        ${ring((REWARDS.length / 8) * 100, '#6C7BFF', `${REWARDS.length}/8`, 'Коллекция наград', 'Достижения за дисциплину, вход и работу с расписанием.')}
       </div>
     </div>`;
 }
@@ -1285,6 +1397,121 @@ function buildSmartAiRecommendation() {
     else if (top.lastFeedback === 'easier') rationale += ' Оценка снижена после отзыва «Было легче».';
 
     return { top, p, estHours, coeff, freeDayName, rationale };
+}
+
+function parseQuickCommand(raw) {
+    const q = String(raw || '').trim();
+    if (!q) return null;
+    const low = q.toLowerCase();
+    const now = new Date();
+    const addIso = n => isoOfDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+    let iso = TODAY_ISO;
+    let dayWord = '';
+    const wdMap = [
+        ['понедельник', 0, 'понедельник'], ['вторник', 1, 'вторник'], ['сред', 2, 'среду'], ['четверг', 3, 'четверг'],
+        ['пятниц', 4, 'пятницу'], ['суббот', 5, 'субботу'], ['воскресен', 6, 'воскресенье']
+    ];
+    if (/послезавтра/.test(low)) { iso = addIso(2); dayWord = 'послезавтра'; }
+    else if (/завтра/.test(low)) { iso = addIso(1); dayWord = 'завтра'; }
+    else if (/сегодня/.test(low)) { iso = TODAY_ISO; dayWord = 'сегодня'; }
+    else {
+        for (const [stem, wd, label] of wdMap) {
+            if (low.includes(stem)) {
+                const cur = (now.getDay() + 6) % 7;
+                let diff = (wd - cur + 7) % 7;
+                if (diff === 0) diff = 7;
+                iso = addIso(diff);
+                dayWord = label;
+                break;
+            }
+        }
+    }
+    const timeM = low.match(/\b([01]?\d|2[0-3])[:.](\d{2})\b/);
+    const startTime = timeM ? `${pad2(+timeM[1])}:${timeM[2]}` : '';
+    const campusWords = { bs: ['семёновск', 'семеновск'], pk: ['корчагин'], av: ['автозаводск'], pr: ['прянишник'], mk: ['михалковск'] };
+    let campus = null;
+    for (const [id, words] of Object.entries(campusWords)) {
+        if (words.some(w => low.includes(w))) { campus = CAMPUSES.find(c => c.id === id); break; }
+    }
+    if (!campus && /корпус|вуз|универ|политех/.test(low)) {
+        const firstPair = dayPairsForIso(iso)[0];
+        if (firstPair && firstPair.r) campus = getCampus();
+    }
+    const isTask = /(лаб|лаборатор|контрольн|домашк|задан|тест|реферат|курсов|проект|эссе|(?:^|\s)дз(?:\s|$))/.test(low);
+    const isPlanEvent = /(встреч|спорт|зал|трениров|кружок|мероприят|консультац|экзамен|зач[её]т|созвон|собеседован)/.test(low);
+
+    if (isTask) {
+        const subjM = low.match(/(?:^|\s)по\s+([a-zа-яё0-9+#._\-\s]+)/i);
+        let subj = subjM ? subjM[1] : '';
+        if (subj) {
+            subj = subj
+                .replace(/(?:^|\s)(в|во|на|к|до|с|сегодня|завтра|послезавтра|понедельник\w*|вторник\w*|сред\w*|четверг\w*|пятниц\w*|суббот\w*|воскресен\w*|сложн\w*|легк\w*|очень|срочно|надо|нужно|сдать|сдавать)(?:\s|$).*$/i, '')
+                .trim();
+            if (/^[a-z]/.test(subj)) subj = subj.charAt(0).toUpperCase() + subj.slice(1);
+        }
+        const diff = /очень сложн|сложн|тяж[её]л|хард/.test(low) ? 5 : /легк|просто|изи/.test(low) ? 2 : 3;
+        const kind = /лаб/.test(low) ? 'Лабораторная работа'
+            : /контрольн/.test(low) ? 'Контрольная работа'
+                : /домашк|\bдз\b/.test(low) ? 'Домашнее задание'
+                    : /курсов/.test(low) ? 'Курсовая работа'
+                        : /реферат/.test(low) ? 'Реферат'
+                            : /проект/.test(low) ? 'Проект'
+                                : /тест/.test(low) ? 'Тест' : 'Задание';
+        const title = subj ? `${kind} по ${subj}` : `${kind}${dayWord ? ` · ${dayWord}` : ''}`;
+        return {
+            type: 'task',
+            task: { id: Date.now(), t: title, c: subj || 'Без предмета', d: diff, dlIso: iso, dlTime: '23:59', n: 0, lastFeedback: '' }
+        };
+    }
+
+    if (isPlanEvent || (startTime && (dayWord || campus))) {
+        const st = startTime || '10:00';
+        const en = fmt(mins(st) + 90);
+        const dObj = new Date(`${iso}T00:00:00`);
+        const wd = (dObj.getDay() + 6) % 7;
+        const title = q
+            .replace(/(?:^|\s)(сегодня|завтра|послезавтра)(?=\s|$)/gi, ' ')
+            .replace(/(?:^|\s)в\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)(?=\s|$)/gi, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const cleanTitle = (title.charAt(0).toUpperCase() + title.slice(1)).slice(0, 70);
+        return {
+            type: 'event',
+            event: { wd, iso, st, en, title: cleanTitle, campusId: campus ? campus.id : '' }
+        };
+    }
+
+    let scenario = 'wake';
+    if (/дорог|маршрут|корпус|метро|ехать|добраться/.test(low)) scenario = 'route';
+    else if (/задан|лаб|срок|дедлайн|успе|успеть/.test(low)) scenario = 'tasks';
+    else if (/аудитор|перенос|отмен|пар/.test(low)) scenario = 'rooms';
+    return { type: 'scenario', scenario };
+}
+
+function applyQuickCommand(raw) {
+    const res = parseQuickCommand(raw);
+    if (!res) return toast('Напишите команду, например: «Лаба по C++ в пятницу сложная»');
+    if (res.type === 'task') {
+        S.tasks.push(res.task);
+        S.aiScenario = 'tasks';
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        return toast(`Задача добавлена: ${res.task.t}`);
+    }
+    if (res.type === 'event') {
+        const ev = res.event;
+        const camp = ev.campusId ? CAMPUSES.find(c => c.id === ev.campusId) : null;
+        S.ev.push(E(ev.wd, ev.st, ev.en, ev.title, camp ? `Корпус: ${camp.name}` : '', 'own', 0, ev.iso));
+        if (ev.campusId) S.campusId = ev.campusId;
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        return toast(`Событие добавлено: ${ev.title}`);
+    }
+    S.aiScenario = res.scenario;
+    render();
+    toast('Сводка обновлена');
 }
 
 function getAiScenarioInsight(code) {
@@ -1360,129 +1587,225 @@ const V = {
         const nowHM = hhmmNow();
         const td = sorted([
             ...dayPairsForIso(todayIso),
-            ...S.ev.filter(x => x.k === 'own' && x.dateIso === todayIso)
+            ...S.ev.filter(x => x.k === 'own' && x.dateIso === todayIso),
+            ...uniEventsForIso(todayIso).map(x => ({ ...x, d: (new Date().getDay() + 6) % 7 }))
         ]);
         const nx = nextLessonInfo();
-        const first = td.find(x => x.e > nowHM);
+        const first = td.find(x => x.k === 'pair' && x.e > nowHM);
         const top = ranked()[0];
         const p = top ? prio(top) : { lbl: '', start: '' };
+        const w = wakeInfo();
         const gap = nx ? nx.gap : 0;
         const gapTxt = nx ? (Math.floor(gap / 60) ? Math.floor(gap / 60) + ' ч ' : '') + (gap % 60) + ' мин' : '—';
         const greeting = getDayGreeting();
         const firstName = getFirstName(S.userName);
 
         return `
-        ${S.showWelcomeBadge ? `<div class="welcome-chip"><b>${esc(greeting)}!</b><span>Группа ${esc(S.group)} · расписание и задачи синхронизированы.</span></div>` : ''}
-        <div class="greeting-header">
-            <h1>Привет, ${esc(firstName)}!</h1>
+        <div class="page-head">
+            <div>
+                <h1>${esc(greeting)}, ${esc(firstName)}!</h1>
+                <p class="mu">Группа ${esc(S.group)} · сегодня ${td.length ? `${td.length} ${pl(td.length, ['событие', 'события', 'событий'])}` : 'свободный день'}.</p>
+            </div>
             <span class="streak-pill" title="Серия учебных дней подряд">🔥 Серия: ${STREAK_DAYS} дн.</span>
         </div>
-        <p class="mu" style="font-size:15px;">Всё под рукой — расписание группы ${esc(S.group)}, сроки сдачи и дорога до корпусов университета.</p>
-        
+
         <div class="stats">
-            <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${td.length}</b><span>${pl(td.length, ['занятие', 'занятия', 'занятий'])} сегодня</span></div></div>
-            <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>задания в работе</span></div></div>
+            <div class="card stat stat-pink"><span class="ico">${ic('cal')}</span><div><b>${dayPairsForIso(todayIso).length}</b><span>${pl(dayPairsForIso(todayIso).length, ['пара', 'пары', 'пар'])} сегодня</span></div></div>
+            <div class="card stat stat-blue"><span class="ico">${ic('tasks')}</span><div><b>${S.tasks.length}</b><span>${pl(S.tasks.length, ['задание', 'задания', 'заданий'])} в работе</span></div></div>
             <div class="card stat stat-purple"><span class="ico">${ic('clock')}</span><div><b>${gapTxt}</b><span>${nx && nx.dayOffset ? 'до занятия завтра' : 'до следующего занятия'}</span></div></div>
         </div>
 
         <div class="cols">
             <div class="card">
-                <div class="row" style="margin-bottom:16px"><h2>Моё расписание</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
-                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu">Сегодня занятий нет — можно спокойно закрыть текущие задания.</li>'}</ul>
+                <div class="row" style="margin-bottom:14px"><h2>Сегодня</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
+                <ul>${td.length ? td.map(x => evH(x, x === first)).join('') : '<li class="mu home-empty">Сегодня занятий нет — свободное окно для заданий.</li>'}</ul>
             </div>
             <div class="stack">
                 <div class="card">
-                    <div class="row" style="margin-bottom:16px"><h2>Мои задания</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
+                    <div class="row" style="margin-bottom:14px"><h2>Ближайшее задание</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
                     ${top ? `<div class="dl">
                         <span class="ico">${ic('clock')}</span>
                         <div><b>${esc(top.t)}</b><br><span class="mu" style="font-size:13px">${esc(top.c)}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${esc(dlT(top))}</em></div>
                     </div>
                     <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}</p>` : `<div class="dl">
                         <span class="ico">${ic('tasks')}</span>
-                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте свою работу и срок сдачи — приложение подскажет, когда начинать.</span></div>
+                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или напишите ИИ: «Лаба по C++ в пятницу сложная».</span></div>
                     </div>
                     <button type="button" class="btn sm" data-a="tab" data-v="tasks" style="margin-top:12px; width:100%;">+ Добавить задание</button>`}
                 </div>
 
+                ${w ? `<div class="card wake-mini">
+                    <div class="row" style="margin-bottom:8px"><h2>Завтра утром</h2><button class="link" data-a="tab" data-v="ai">Тайминг →</button></div>
+                    <div class="wake-mini-row">
+                        <div><span class="mu">Подъём</span><b>${fmt(w.up)}</b></div>
+                        <div><span class="mu">Выход</span><b>${fmt(w.dep)}</b></div>
+                        <div><span class="mu">Пара</span><b>${esc(w.p.s)}</b></div>
+                    </div>
+                    <p class="mu" style="font-size:13px; margin:10px 0 0;">${esc(w.p.t)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}</p>
+                </div>` : `
                 <div class="card dark">
-                    <div style="z-index:1"><h2>Умный планировщик</h2><p>Авторасчёт подъёма, разбор нагрузки и рекомендации по дедлайнам.</p></div>
+                    <div style="z-index:1"><h2>Умный планировщик</h2><p>Авторасчёт подъёма, смарт-слоты и разбор дедлайнов.</p></div>
                     <button class="go" data-a="tab" data-v="ai" aria-label="Открыть планировщик">→</button>
-                </div>
+                </div>`}
             </div>
         </div>`;
     },
     ai() {
         const smart = buildSmartAiRecommendation();
         const totalEst = Number(S.tasks.reduce((acc, k) => acc + est(k), 0).toFixed(1));
-        const dayHours = [3.5, 5.0, 3.0, 6.5, 5.0, 2.0, 1.5];
+        const hoursList = workloadHours();
+        const activeIdx = S.activeGraphDay != null ? S.activeGraphDay : (new Date().getDay() + 6) % 7;
         const ringPct = Math.min(100, Math.round((totalEst / 16) * 100));
         const dashLen = Math.round((ringPct / 100) * 339.3);
         const insight = getAiScenarioInsight(S.aiScenario);
+        const w = wakeInfo();
+        const slot = freeSlotSuggestion();
+        const top3 = ranked().slice(0, 3);
 
         const scenarios = [
-            ['wake', 'clock', 'Утренний тайминг', 'Точное время подъёма и выхода'],
-            ['tasks', 'tasks', 'Анализ дедлайнов', 'Оценка часов и старт работ'],
+            ['wake', 'clock', 'Утренний тайминг', 'Подъём, сборы, выход'],
+            ['tasks', 'tasks', 'Разбор дедлайнов', 'Срочность и старт работ'],
             ['route', 'nav', 'Логистика до вуза', 'Время в пути и пересадки'],
             ['rooms', 'cal', 'Сводка по парам', 'Аудитории и переносы']
         ];
 
-        return `<div class="card">
- <div class="row"><h2>Тайм-менеджмент</h2><button class="link" data-a="tab" data-v="tasks">К заданиям →</button></div>
- <p class="mu" style="font-size:13px; margin-top:6px;">Анализирует объём учебных заданий на неделю и подбирает оптимальное окно для лабораторных работ.</p>
- <div class="tm">
-   <div class="ring">
-     <svg viewBox="0 0 132 132">
-       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
-       <circle cx="66" cy="66" r="54" fill="none" stroke="var(--rd)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${dashLen} 339.3" transform="rotate(-90 66 66)"/>
-     </svg>
-     <div class="ring-label"><b>~${totalEst} ч</b><small>на ${S.tasks.length} ${pl(S.tasks.length, ['задание', 'задания', 'заданий'])}</small></div>
-   </div>
-   ${renderLightWorkloadChart(dayHours, S.activeGraphDay)}
- </div>
- <div class="note">
-   <span class="ico">${ic('tasks')}</span>
-   <div>
-     ${smart.top ? `<b>Приоритет: ${esc(smart.top.t)} (${esc(smart.p.lbl)})</b><br>
-     <span class="mu">${esc(smart.rationale)} Старт не позже: ${esc(smart.p.start)} · Удобный день для разгрузки: ${esc(smart.freeDayName)}.</span>`
-        : `<b>Заданий пока нет</b><br>
-     <span class="mu">Добавьте задание со сроком сдачи — здесь появится расчёт приоритета и времени старта.</span>
-     <div style="margin-top:8px;"><button type="button" class="ghost" data-a="tab" data-v="tasks">+ Добавить задание</button></div>`}
-   </div>
- </div>
-</div>
+        const timeline = w ? [
+            ['Подъём', fmt(w.up), 'будильник'],
+            ['Сборы', `${w.prep} мин`, 'утро'],
+            ['Выход', fmt(w.dep), 'из дома'],
+            ['Дорога', `${w.minsWay} мин`, '+ запас 5'],
+            ['Резерв', `${w.res} мин`, 'вход в корпус'],
+            ['Пара', w.p.s, w.p.t]
+        ] : [];
 
-<div class="card" style="margin-top:16px">
- <div class="row">
-   <div>
-     <h2>ИИ-помощник</h2>
-     <p class="mu" style="font-size:13px; margin:4px 0 0;">Выберите нужный сценарий — система мгновенно соберёт сводку по вашим данным.</p>
-   </div>
- </div>
- <div class="ai-scenarios">
-   ${scenarios.map(([id, iconName, title, sub]) => `
-     <button type="button" class="ai-sc-btn ${S.aiScenario === id ? 'on' : ''}" data-a="ai-scenario" data-v="${id}">
-       <span class="ai-sc-ico">${ic(iconName)}</span>
-       <div>
-         <b style="display:block; font-size:14px; color:var(--tx);">${esc(title)}</b>
-         <span class="mu" style="font-size:12.5px;">${esc(sub)}</span>
-       </div>
-     </button>
-   `).join('')}
- </div>
- <div class="ai-insight-box">
-   <div class="row" style="margin-bottom:6px;">
-     <b style="font-size:16px;">${esc(insight.title)}</b>
-     <em class="bd ${insight.conf < 70 ? 'w' : 'ok'}">Точность расчёта ${insight.conf}%</em>
-   </div>
-   <p style="margin:0; font-size:14px; line-height:1.5;">${esc(insight.text)}</p>
-   <div class="ai-insight-meta">
-     ${insight.src.map(s => `<em class="bd">${esc(s)}</em>`).join('')}
-     ${insight.act ? `<button type="button" class="ghost" style="margin-left:auto;" data-a="${insight.act[0]}" data-v="${esc(insight.act[1])}">${esc(insight.act[2])}</button>` : ''}
-   </div>
- </div>
-</div>
+        return `
+        <div class="page-head">
+          <div>
+            <h1>ИИ-помощник</h1>
+            <p class="mu">Связывает пары, дедлайны и дорогу до корпуса в один план действий.</p>
+          </div>
+          <span class="ai-live-pill"><i></i>Данные в реальном времени</span>
+        </div>
 
-${renderStudentGrowthStats()}`;
+        <div class="card ai-hero">
+          <div class="ai-hero-head">
+            <span class="bd ok">Сводка на сегодня</span>
+            <span class="mu">${S.tasks.length ? `В работе ${S.tasks.length} ${pl(S.tasks.length, ['задание', 'задания', 'заданий'])}` : 'Задач пока нет'}</span>
+          </div>
+          <div class="ai-hero-grid">
+            <div class="ring">
+              <svg viewBox="0 0 132 132">
+                <circle cx="66" cy="66" r="54" fill="none" stroke="var(--ln)" stroke-width="10"/>
+                <circle cx="66" cy="66" r="54" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${dashLen} 339.3" transform="rotate(-90 66 66)"/>
+              </svg>
+              <div class="ring-label"><b>~${totalEst} ч</b><small>нагрузка</small></div>
+            </div>
+            <div class="ai-hero-copy">
+              ${smart.top
+                ? `<b class="ai-hero-title">В фокусе: ${esc(smart.top.t)}</b>
+                   <p class="mu">${esc(smart.rationale)} Старт не позже: <b class="rd">${esc(smart.p.start)}</b> · Свободнее всего: ${esc(smart.freeDayName)}.</p>`
+                : `<b class="ai-hero-title">Начни с одного дела</b>
+                   <p class="mu">Опишите работу обычными словами — помощник создаст задачу, оценит сложность и подберёт время старта. Например: «Лаба по C++ в пятницу сложная».</p>`}
+              <div class="quick-row">
+                <input id="ai-quick" type="text" autocomplete="off" placeholder="Лаба по C++ в пятницу сложная · Завтра к 10:40 на Корчагина" aria-label="Быстрая команда ИИ">
+                <button type="button" class="btn sm" data-a="ai-quick-send">Разобрать</button>
+              </div>
+              <div class="quick-examples">
+                <button type="button" class="ghost" data-a="ai-example" data-v="Лаба по C++ в пятницу сложная">Лаба по C++ в пятницу</button>
+                <button type="button" class="ghost" data-a="ai-example" data-v="Контрольная по математике завтра">Контрольная завтра</button>
+                <button type="button" class="ghost" data-a="ai-example" data-v="Встреча с куратором завтра в 15:30">Встреча завтра в 15:30</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ai-scenarios">
+          ${scenarios.map(([id, iconName, title, sub]) => `
+            <button type="button" class="ai-sc-btn ${S.aiScenario === id ? 'on' : ''}" data-a="ai-scenario" data-v="${id}">
+              <span class="ai-sc-ico">${ic(iconName)}</span>
+              <div>
+                <b>${esc(title)}</b>
+                <span>${esc(sub)}</span>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="card ai-insight-box">
+          <div class="row" style="margin-bottom:6px;">
+            <b class="ai-insight-title">${esc(insight.title)}</b>
+            <em class="bd ${insight.conf < 70 ? 'w' : 'ok'}">Точность ${insight.conf}%</em>
+          </div>
+          <p class="ai-insight-text">${esc(insight.text)}</p>
+          <div class="ai-insight-meta">
+            ${insight.src.map(s => `<em class="bd">${esc(s)}</em>`).join('')}
+            ${insight.act ? `<button type="button" class="ghost" style="margin-left:auto;" data-a="${insight.act[0]}" data-v="${esc(insight.act[1])}">${esc(insight.act[2])}</button>` : ''}
+          </div>
+        </div>
+
+        <div class="ai-grid">
+          <div class="card wake-card">
+            <div class="row" style="margin-bottom:6px;">
+              <h2>Утренний тайминг</h2>
+              <label class="prep-select">Сборы
+                <select data-a="prep-mins" aria-label="Время на утренние сборы">
+                  ${[20, 30, 40, 60].map(n => `<option value="${n}"${(S.prepMins || 40) === n ? ' selected' : ''}>${n} мин</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            ${w ? `
+              <p class="mu" style="font-size:13px;">Завтра первая пара «${esc(w.p.t)}» в ${esc(w.p.s)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}.</p>
+              <div class="wake-timeline">
+                ${timeline.map(([label, time, sub], i) => `
+                  <div class="wake-step ${i === 0 || i === timeline.length - 1 ? 'key' : ''}">
+                    <span>${esc(label)}</span>
+                    <b>${esc(time)}</b>
+                    <small>${esc(sub)}</small>
+                  </div>`).join('')}
+              </div>
+              <button type="button" class="btn sm" data-a="alarm" data-v="${fmt(w.up)}" style="margin-top:14px;">Поставить будильник на ${fmt(w.up)}</button>
+            ` : `<div class="mu ai-empty">Завтра занятий нет — будильник можно не ставить. Проверьте календарь на другие дни.</div>`}
+          </div>
+
+          <div class="card block-card">
+            <div class="row" style="margin-bottom:6px;">
+              <h2>Смарт-слоты</h2>
+              <button class="link" data-a="tab" data-v="tasks">Задания →</button>
+            </div>
+            ${slot ? `
+              <p class="mu" style="font-size:13px;">Свободное окно в расписании под ближайшую задачу.</p>
+              <div class="block-slot">
+                <div class="block-slot-time">${esc(slot.label)} · ${esc(slot.start)}–${esc(slot.end)}</div>
+                <b>${esc(slot.top.t)}</b>
+                <span class="mu">Оценка ~${est(slot.top)} ч · начните с блока ${slot.slotLen} мин</span>
+              </div>
+              <button type="button" class="btn sm" data-a="schedule-block" style="margin-top:12px;">+ Добавить слот в календарь</button>
+            ` : (S.tasks.length
+                ? '<div class="mu ai-empty">Свободного окна на ближайшие дни не нашлось — проверьте расписание или уменьшите оценку задачи.</div>'
+                : '<div class="mu ai-empty">Добавьте задание — помощник найдёт свободное окно между парами и предложит время для работы.</div>')}
+            <div style="margin-top:14px;">${renderLightWorkloadChart(hoursList, activeIdx)}</div>
+          </div>
+        </div>
+
+        ${top3.length ? `<div class="card ai-rank" style="margin-top:16px;">
+          <div class="row" style="margin-bottom:10px;">
+            <h2>Очередь по срочности</h2>
+            <span class="mu" style="font-size:12.5px">Сложность × коэффициент предмета ÷ часы до сдачи</span>
+          </div>
+          ${top3.map((k, i) => {
+            const p = prio(k);
+            return `<div class="ai-rank-row">
+              <span class="ai-rank-num">${i + 1}</span>
+              <div class="ai-rank-body">
+                <div class="row"><b>${esc(k.t)}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${esc(p.lbl)}</em></div>
+                <span class="mu">${esc(k.c)} · ~${est(k)} ч · старт: ${esc(p.start)}</span>
+                <div class="bar"><i style="width:${Math.min(100, Math.round(Math.max(0, p.r) * 420))}%"></i></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>` : ''}
+
+        ${renderStudentGrowthStats()}`;
     },
     cal() {
         const m = MONTHS[S.monthIdx] || MONTHS[0];
@@ -1506,12 +1829,14 @@ ${renderStudentGrowthStats()}`;
             const hasPair = dayEvs.some(x => x.k === 'pair');
             const hasLab = dayEvs.some(x => x.k === 'pair' && /лаб/i.test(`${x.ty || ''} ${x.t || ''}`));
             const hasOwn = dayEvs.some(x => x.k === 'own');
+            const hasUni = dayEvs.some(x => x.k === 'uni');
             const hasDl = S.tasks.some(k => k.dlIso === iso && taskDueDate(k));
             const isSel = day === safeDay;
             const marks = [
                 hasPair ? '<i class="cal-mark dot" title="Есть пары"></i>' : '',
                 hasLab ? '<i class="cal-mark bang" title="Лабораторная работа">!</i>' : '',
                 hasOwn ? '<i class="cal-mark sq own" title="Важное событие"></i>' : '',
+                hasUni ? '<i class="cal-mark uni" title="Внеучебное мероприятие"></i>' : '',
                 hasDl ? '<i class="cal-mark tri" title="Срок сдачи задания"></i>' : ''
             ].join('');
             cells.push(`<button type="button" class="cal-cell ${hasEv ? 'has-ev' : ''} ${isSel ? 'on' : ''}" data-a="pick-date" data-v="${day}">${day}${marks ? `<span class="cal-marks">${marks}</span>` : ''}</button>`);
@@ -1529,6 +1854,7 @@ ${renderStudentGrowthStats()}`;
      <button type="button" class="mode-btn ${S.calMode === 'study' ? 'on' : ''}" data-a="cal-mode" data-v="study">Занятия</button>
      <button type="button" class="mode-btn ${S.calMode === 'session' ? 'on' : ''}" data-a="cal-mode" data-v="session">Сессия</button>
      <button type="button" class="mode-btn ${S.calMode === 'teacher' ? 'on' : ''}" data-a="cal-mode" data-v="teacher">Преподаватели</button>
+     <button type="button" class="mode-btn ${S.calMode === 'uni' ? 'on' : ''}" data-a="cal-mode" data-v="uni">Внеучебка</button>
    </div>
    <button class="btn sm" data-a="form">${S.form ? 'Закрыть' : '+ Событие'}</button>
  </div>
@@ -1540,12 +1866,31 @@ ${S.calMode === 'teacher' ? `<div class="card" style="margin-bottom:18px;">
     <span class="mu" style="font-size:12px;">Показываются все занятия выбранного преподавателя</span>
   </div>
   <div class="addr-box">
-    <input type="text" id="teacher-input" value="${esc(S.teacherInput || S.selectedTeacher || '')}" placeholder="Начните вводить фамилию преподавателя..." autocomplete="off">
+    <input type="text" id="teacher-input" value="${esc(S.teacherInput || S.selectedTeacher || '')}" placeholder="Начните вводить фамилию преподавателя..." autocomplete="off" spellcheck="false">
+    <small class="field-hint">Например: Иванов — появятся подсказки из базы преподавателей вуза.</small>
     ${S.showTeacherSuggest && tSuggestions.length ? `<div class="suggest-list" id="teacher-suggest">${tSuggestions.map(t => `<button type="button" class="suggest-item" data-a="pick-teacher-item" data-v="${esc(t.full)}"><span><b>${esc(t.short)}</b> <span class="mu">(${esc(t.full)})</span></span><small>Показать пары</small></button>`).join('')}</div>` : ''}
   </div>
 </div>` : ''}
 
-${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="margin-top:0"><label>Название<input id="f-t" placeholder="Например, подготовка к экзамену"></label><div class="f2"><label>Начало<input id="f-s" type="time" value="16:00"></label><label>Конец<input id="f-e" type="time" value="17:00"></label></div><label>Повтор<select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select></label><label>Описание<textarea id="f-n" rows="2"></textarea></label><div class="err" id="f-err"></div><button class="btn" data-a="add">Сохранить</button></div></div>` : ''}
+${S.form ? `<div class="card form-card" style="margin-bottom:18px">
+  <div class="row" style="margin-bottom:4px;"><h2>Новое событие</h2><button type="button" class="ghost" data-a="form">✕</button></div>
+  <p class="mu" style="font-size:13px;">Событие появится в выбранный день — ${esc(safeDay)} ${esc(m.genName)}. При пересечении с парами появится предупреждение.</p>
+  <div class="f" style="margin-top:12px">
+    <label>Название
+      <input id="f-t" placeholder="Например: подготовка к экзамену" maxlength="80">
+      <small class="field-hint">Коротко и понятно — будет видно в календаре и на главной.</small>
+    </label>
+    <div class="f2">
+      <label>Начало<input id="f-s" type="time" value="16:00"></label>
+      <label>Конец<input id="f-e" type="time" value="17:00"></label>
+    </div>
+    <label>Повтор
+      <select id="f-r"><option value="">Не повторять</option><option value="каждую неделю">Каждую неделю</option></select>
+    </label>
+    <div class="err" id="f-err"></div>
+    <button class="btn" data-a="add">Сохранить событие</button>
+  </div>
+</div>` : ''}
 
 <div class="cal-layout">
   <div class="card">
@@ -1560,6 +1905,7 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
       <span><i class="cal-mark dot"></i>Занятия</span>
       <span><i class="cal-mark bang">!</i>Лабораторная</span>
       <span><i class="cal-mark sq own"></i>Событие</span>
+      <span><i class="cal-mark uni"></i>Внеучебка</span>
       <span><i class="cal-mark tri"></i>Срок задания</span>
     </div>
   </div>
@@ -1575,46 +1921,72 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
         <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${esc(fp.s)}</i>
       </div>
     </div>` : ''}
-    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') : `<li class="mu" style="padding:18px 0; text-align:center;">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть все его пары по всем группам.' : 'В этот день занятий и событий нет.'}</li>`}</ul>
+    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть все его пары по всем группам.' : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : 'В этот день занятий и событий нет.'}</li>`}</ul>
   </div>
 </div>`;
     },
     tasks() {
         const list = ranked();
-        const diffOptions = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${n} из 5</option>`).join('');
-        return `<div class="row" style="margin-bottom:6px;">
-          <h1>Мои задания</h1>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <div class="mode-switch" role="group" aria-label="Сортировка заданий">
-              <button type="button" class="mode-btn ${S.taskSort === 'prio' ? 'on' : ''}" data-a="task-sort" data-v="prio">По приоритету</button>
-              <button type="button" class="mode-btn ${S.taskSort === 'deadline' ? 'on' : ''}" data-a="task-sort" data-v="deadline">По сроку</button>
-              <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="task-sort" data-v="diff">По сложности</button>
-              <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
-            </div>
-            <button type="button" class="btn sm" data-a="task-form">${S.taskForm ? 'Закрыть' : '+ Задание'}</button>
+        const diffOptions = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${n} из 5${n === 1 ? ' — легко' : n === 5 ? ' — очень сложно' : ''}</option>`).join('');
+        const subjects = Array.from(new Set([
+            ...S.tasks.map(k => k.c).filter(c => c && c !== 'Без предмета'),
+            ...Object.values(S.baseStudyDays || {}).flat().map(i => i.subject).filter(Boolean)
+        ])).sort((a, b) => String(a).localeCompare(String(b), 'ru')).slice(0, 30);
+        return `<div class="page-head">
+          <div>
+            <h1>Задания</h1>
+            <p class="mu">Добавьте работу и срок — приложение посчитает срочность, трудоёмкость и время старта.</p>
+          </div>
+          <button type="button" class="btn sm" data-a="task-form">${S.taskForm ? 'Закрыть' : '+ Задание'}</button>
+        </div>
+        <div class="tasks-toolbar">
+          <div class="mode-switch" role="group" aria-label="Сортировка заданий">
+            <button type="button" class="mode-btn ${S.taskSort === 'prio' ? 'on' : ''}" data-a="task-sort" data-v="prio">По приоритету</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'deadline' ? 'on' : ''}" data-a="task-sort" data-v="deadline">По сроку</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'diff' ? 'on' : ''}" data-a="task-sort" data-v="diff">По сложности</button>
+            <button type="button" class="mode-btn ${S.taskSort === 'hours' ? 'on' : ''}" data-a="task-sort" data-v="hours">По часам</button>
           </div>
         </div>
-        <p class="mu">Добавьте свои работы и сроки сдачи — приложение рассчитает приоритет, трудоёмкость и время старта. Отметки сложности уточняют прогноз.</p>
-        ${S.taskForm ? `<div class="card" style="margin-top:16px">
-          <div class="f" style="margin-top:0">
-            <label>Название<input id="tk-t" placeholder="Например: Лабораторная работа №4"></label>
+        ${S.taskForm ? `<div class="card form-card" style="margin-top:14px">
+          <div class="row" style="margin-bottom:4px;"><h2>Новое задание</h2><button type="button" class="ghost" data-a="task-form">✕</button></div>
+          <p class="mu" style="font-size:13px;">Заполните поля — подсказки под полями объяснят, на что влияет каждое значение.</p>
+          <div class="f" style="margin-top:12px">
+            <label>Название работы
+              <input id="tk-t" placeholder="Например: Лабораторная работа №4" maxlength="90">
+              <small class="field-hint">Как назвать задачу в списке.</small>
+            </label>
             <div class="f2">
-              <label>Предмет<input id="tk-c" placeholder="Например: Программирование"></label>
-              <label>Сложность<select id="tk-d">${diffOptions}</select></label>
+              <label>Предмет
+                <input id="tk-c" list="tk-subjects" placeholder="Например: Программирование" autocomplete="off">
+                <datalist id="tk-subjects">${subjects.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>
+                <small class="field-hint">Подсказки — из ваших задач и расписания.</small>
+              </label>
+              <label>Сложность
+                <select id="tk-d">${diffOptions}</select>
+                <small class="field-hint">Влияет на прогноз часов.</small>
+              </label>
             </div>
             <div class="f2">
-              <label>Дата сдачи<input id="tk-date" type="date" value="${TODAY_ISO}"></label>
-              <label>Время<input id="tk-time" type="time" value="23:59"></label>
+              <label>Дата сдачи
+                <input id="tk-date" type="date" value="${TODAY_ISO}">
+                <small class="field-hint">День дедлайна.</small>
+              </label>
+              <label>Время сдачи
+                <input id="tk-time" type="time" value="23:59">
+                <small class="field-hint">Обычно 23:59.</small>
+              </label>
             </div>
             <div class="err" id="tk-err"></div>
             <button type="button" class="btn" data-a="add-task">Сохранить задание</button>
           </div>
         </div>` : ''}
-        <div class="card" style="margin-top:20px">${list.length ? list.map(k => {
+        <div class="card tasks-card" style="margin-top:16px">${list.length ? list.map(k => {
             const p = prio(k);
             const coeff = subjectCoeff(k);
-            return `<div class="task">
-              <div class="row"><b>${esc(k.t)}</b><em class="bd ${p.lbl === 'Срочно' ? 'w' : 'ok'}">${esc(p.lbl)}</em></div>
+            const due = taskDueDate(k);
+            const overdue = due && due.getTime() < Date.now();
+            return `<div class="task ${overdue ? 'overdue' : ''}">
+              <div class="row"><b>${esc(k.t)}</b><em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em></div>
               <span class="mu" style="font-size:13px; display:block; margin:4px 0">${esc(k.c)} · Срок: ${esc(dlT(k))}</span>
               <div class="bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
               <span class="mu" style="font-size:13px">Сложность ${k.d.toFixed(1)} из 5 (коэф. ${coeff.toFixed(2)}×), оценка ~${est(k)} ч. Начать не позже: ${esc(p.start)}.</span>
@@ -1625,7 +1997,7 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
                 <button class="ghost" data-a="del-task" data-v="${k.id}">Удалить</button>
               </div>
             </div>`;
-        }).join('') : `<div class="mu" style="padding:22px 12px; text-align:center;">Пока нет заданий. Нажмите «+ Задание», чтобы добавить свою работу и срок сдачи.</div>`}</div>`;
+        }).join('') : `<div class="mu empty-state"><b>Пока нет заданий</b><span>Нажмите «+ Задание» или напишите ИИ-помощнику: «Лаба по C++ в пятницу сложная».</span><button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button></div>`}</div>`;
     },
     nav() {
         const w = wakeInfo();
@@ -1791,7 +2163,8 @@ ${S.form ? `<div class="card" style="margin-bottom:18px"><div class="f" style="m
                 <div><b>Домашний адрес</b><span class="mu">Начните вводить адрес — подскажу варианты</span></div>
             </div>
             <div class="addr-box">
-                <input type="text" id="home-addr" value="${esc(S.customHome || '')}" placeholder="Например: Бескудниково, Электрозаводская, ВДНХ..." autocomplete="off">
+                <input type="text" id="home-addr" value="${esc(S.customHome || '')}" placeholder="Например: Бескудниково, Электрозаводская, ВДНХ..." autocomplete="off" spellcheck="false">
+                <small class="field-hint">Введите район или станцию метро — покажем подходящие адреса.</small>
                 ${matches.length ? `<div class="suggest-list" id="addr-suggest">${matches.map(m => `<button type="button" class="suggest-item" data-a="pick-home" data-v="${esc(m.label)}"><span>${esc(m.label)}</span><small>${esc(m.tag)}</small></button>`).join('')}</div>` : ''}
             </div>
             <button class="btn sm" data-a="save-home" style="width:100%;">Сохранить и применить в Навигации</button>
@@ -1999,8 +2372,8 @@ function renderAuthCard() {
 
     const tabsHtml = `
       <div class="auth-tabs" role="tablist" aria-label="Способ входа">
-        <button type="button" class="auth-tab ${S.authMode === 'login' ? 'on' : ''}" data-a="auth-tab" data-v="login" role="tab" aria-selected="${S.authMode === 'login'}">Вход через ЛК</button>
-        <button type="button" class="auth-tab ${S.authMode === 'register' ? 'on' : ''}" data-a="auth-tab" data-v="register" role="tab" aria-selected="${S.authMode === 'register'}">Регистрация</button>
+        <button type="button" class="auth-tab ${S.authMode === 'login' ? 'on' : ''}" data-a="auth-tab" data-v="login" role="tab" aria-selected="${S.authMode === 'login'}">Вход</button>
+        <button type="button" class="auth-tab ${S.authMode === 'register' ? 'on' : ''}" data-a="auth-tab" data-v="register" role="tab" aria-selected="${S.authMode === 'register'}">Выбор группы</button>
       </div>
     `;
 
@@ -2008,17 +2381,17 @@ function renderAuthCard() {
         c.innerHTML = `
             <div class="auth-card-head">
                 <div class="logo auth-card-logo">${getLogoSvg()}</div>
-                <span class="auth-step-label">Личный кабинет</span>
+                <span class="auth-step-label">CampusTime</span>
             </div>
-            <h2 class="auth-title">Добро пожаловать</h2>
-            <p class="auth-subtitle">Портал помогает не опоздать на пары, держать сроки сдачи и быстро строить дорогу до корпуса.</p>
+            <h2 class="auth-title">Добро пожаловать!</h2>
+            <p class="auth-subtitle">Цифровой помощник студента Московского Политеха: расписание, дедлайны и дорога до корпуса — в одном месте.</p>
             ${tabsHtml}
-            <div class="auth-info-box">
-                <b>Как войти?</b>
-                <span>Откройте личный кабинет Московского Политеха, затем вернитесь сюда и выберите свою группу.</span>
+            <div class="auth-steps-mini">
+                <div><span>1</span><b>Откройте личный кабинет</b><small>Войдите через ЛК Мосполитеха в новой вкладке</small></div>
+                <div><span>2</span><b>Выберите группу и себя</b><small>Расписание подтянется автоматически</small></div>
             </div>
-            <a class="btn" href="https://e.mospolytech.ru/#/home" target="_blank" rel="noopener">Открыть личный кабинет ↗</a>
-            <button type="button" class="auth-secondary" data-a="reg-start">Зарегистрироваться по группе</button>
+            <a class="btn" href="https://e.mospolytech.ru/#/home" target="_blank" rel="noopener">Войти через ЛК Мосполитеха ↗</a>
+            <button type="button" class="auth-secondary" data-a="reg-start">Выбрать свою группу</button>
         `;
         return;
     }
@@ -2031,24 +2404,26 @@ function renderAuthCard() {
                 <div class="logo auth-card-logo">${getLogoSvg()}</div>
                 <span class="auth-step-label">Шаг 1 из 2</span>
             </div>
+            <div class="auth-progress" aria-hidden="true"><i class="on"></i><i></i></div>
             <h2 class="auth-title">Найдите свою группу</h2>
             <p class="auth-subtitle">Начните вводить номер — подскажем группы из базы Московского Политеха.</p>
-            ${tabsHtml}
             <div class="f auth-form-block">
                 <label>Номер учебной группы
                     <div class="addr-box">
-                        <input type="text" id="reg-group-input" class="${hasInvalidInput ? 'is-invalid' : ''}" value="${esc(S.groupSearch)}" placeholder="Например: 261-333" autocomplete="off" inputmode="text">
+                        <input type="text" id="reg-group-input" class="${hasInvalidInput ? 'is-invalid' : ''}" value="${esc(S.groupSearch)}" placeholder="Например: 261-333" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" inputmode="text">
                         ${suggestions.length ? `<div class="suggest-list auth-suggest-list">${suggestions.map(g => `
                             <button type="button" class="suggest-item ${exactGroup === g ? 'on' : ''}" data-a="pick-reg-group" data-v="${esc(g)}">
                                 <span><b>${esc(g)}</b></span>
                                 <small>${exactGroup === g ? 'Точное совпадение' : 'Выбрать группу'}</small>
                             </button>`).join('')}</div>` : ''}
                     </div>
+                    <small class="field-hint">Формат: 261-333. Выберите вариант из списка или нажмите «Продолжить».</small>
                 </label>
-                ${!q && !S.allGroups.length ? '<span class="auth-hint">Загружаем список групп...</span>' : ''}
+                ${!q && !S.allGroups.length ? '<span class="auth-hint">Загружаем список групп…</span>' : ''}
                 <div class="err" id="reg-error">${esc(errorText)}</div>
             </div>
             <button class="btn" data-a="reg-check-group">Продолжить →</button>
+            <button type="button" class="auth-secondary" data-a="auth-tab" data-v="login">← Назад ко входу</button>
         `;
         return;
     }
@@ -2060,6 +2435,7 @@ function renderAuthCard() {
             <div class="logo auth-card-logo">${getLogoSvg()}</div>
             <span class="auth-step-label">Шаг 2 из 2</span>
         </div>
+        <div class="auth-progress" aria-hidden="true"><i class="on"></i><i class="on"></i></div>
         <div class="row auth-group-row">
             <button type="button" class="link" data-a="reg-back">← Группа ${esc(S.regGroup)}</button>
             <span class="bd ok">Список найден</span>
@@ -2121,6 +2497,7 @@ function enterAppWithUser(fullName, groupCode) {
     persistSessionToServer();
     fetchProfileAvatar(name, group);
     loadAnnouncements(group);
+    if (!S.uniLoaded) loadUniEvents();
     auth();
     const dateStr = formatDateIso(S.monthIdx, S.selectedDayNum);
     loadBaseSchedule(S.group);
@@ -2134,18 +2511,7 @@ function askQuestion(rawQ) {
         toast('Введите вопрос для ИИ-помощника');
         return;
     }
-    const low = q.toLowerCase();
-    if (low.includes('дорог') || low.includes('маршрут') || low.includes('корпус') || low.includes('метро')) {
-        S.aiScenario = 'route';
-    } else if (low.includes('задан') || low.includes('лаб') || low.includes('срок') || low.includes('дедлайн')) {
-        S.aiScenario = 'tasks';
-    } else if (low.includes('аудитор') || low.includes('перенос') || low.includes('пар')) {
-        S.aiScenario = 'rooms';
-    } else {
-        S.aiScenario = 'wake';
-    }
-    render();
-    toast('Сводка обновлена');
+    applyQuickCommand(q);
 }
 
 const A = {
@@ -2263,7 +2629,7 @@ const A = {
     'pick-date'(v) {
         S.selectedDayNum = +v;
         render();
-        if (S.group || S.calMode === 'teacher') {
+        if ((S.group || S.calMode === 'teacher') && S.calMode !== 'uni') {
             loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, S.selectedDayNum));
         }
     },
@@ -2273,7 +2639,7 @@ const A = {
             S.monthIdx = n;
             S.selectedDayNum = 1;
             render();
-            if (S.group || S.calMode === 'teacher') {
+            if ((S.group || S.calMode === 'teacher') && S.calMode !== 'uni') {
                 loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, S.selectedDayNum));
             }
         }
@@ -2284,7 +2650,7 @@ const A = {
             fetchTeachersCatalog();
         }
         render();
-        if (S.group || v === 'teacher') {
+        if (v !== 'uni' && (S.group || v === 'teacher')) {
             loadSchedule(S.group, v, formatDateIso(S.monthIdx, S.selectedDayNum));
         }
     },
@@ -2308,6 +2674,34 @@ const A = {
     'graph-day'(v) {
         S.activeGraphDay = +v;
         render();
+    },
+    'prep-mins'(v, b) {
+        const n = Number(b && b.value) || 40;
+        S.prepMins = [20, 30, 40, 60].includes(n) ? n : 40;
+        saveLocalState();
+        render();
+        toast(`Время сборов: ${S.prepMins} мин`);
+    },
+    'ai-quick-send'() {
+        const inp = document.getElementById('ai-quick');
+        const val = inp ? inp.value : '';
+        applyQuickCommand(val);
+    },
+    'ai-example'(v) {
+        const inp = document.getElementById('ai-quick');
+        if (inp) inp.value = v || '';
+        applyQuickCommand(v);
+    },
+    'schedule-block'() {
+        const sug = freeSlotSuggestion();
+        if (!sug) return toast('Свободного окна не нашлось');
+        const dObj = new Date(`${sug.iso}T00:00:00`);
+        const wd = (dObj.getDay() + 6) % 7;
+        S.ev.push(E(wd, sug.start, sug.end, `Фокус: ${sug.top.t}`, 'Слот из ИИ-плана', 'own', 0, sug.iso));
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast(`${sug.label} ${sug.start}–${sug.end} добавлено в календарь`);
     },
     'open-headman'() {
         S.headmanOpen = true;
@@ -2701,7 +3095,12 @@ document.addEventListener('keydown', e => {
         }
     }
     if (e.key === 'Enter' && e.target.id === 'reg-group-input') {
+        e.preventDefault();
         A['reg-check-group']();
+    }
+    if (e.key === 'Enter' && e.target.id === 'ai-quick') {
+        e.preventDefault();
+        A['ai-quick-send']();
     }
 });
 
@@ -2848,15 +3247,17 @@ renderAuthCard = function () {
                 <div class="logo auth-card-logo">${getLogoSvg()}</div>
                 <span class="auth-step-label">Шаг 2 из 2</span>
             </div>
+            <div class="auth-progress" aria-hidden="true"><i class="on"></i><i class="on"></i></div>
             <div class="row auth-group-row">
                 <button type="button" class="link" data-a="reg-back">← Группа ${esc(S.regGroup)}</button>
                 <span class="bd ok">${students.length ? `В группе: ${students.length}` : 'Новая группа'}</span>
             </div>
             <h2 class="auth-title">Кто вы в группе ${esc(S.regGroup)}?</h2>
-            <p class="auth-subtitle">Выберите себя из списка группы или введите своё имя.</p>
+            <p class="auth-subtitle">Выберите себя из списка группы или впишите имя вручную.</p>
             <div class="f auth-form-block">
                 <label>Ваше имя или ФИО
-                    <input type="text" id="reg-manual-name" value="${esc(activeName)}" placeholder="Например: Иван Иванов" autocomplete="name">
+                    <input type="text" id="reg-manual-name" value="${esc(activeName)}" placeholder="Например: Иванов Иван" autocomplete="name" autocapitalize="words" spellcheck="false">
+                    <small class="field-hint">Начните вводить фамилию — или выберите из списка ниже.</small>
                 </label>
             </div>
             ${students.length ? `
@@ -2959,6 +3360,7 @@ document.addEventListener('input', e => {
 
     fetchGroupsCatalog();
     fetchTeachersCatalog();
+    loadUniEvents();
     auth();
     if (S.userName && S.group) {
         loadBaseSchedule(S.group);

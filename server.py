@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import html as html_lib
 import json
 import os
 import re
@@ -862,6 +863,103 @@ def _fallback_payload(group, mode, start_date, teacher_filter=""):
         "grid": grid,
         "fallback": True,
     }
+
+
+_UNI_MONTHS = {
+    "января": 1, "февраля": 2, "марта": 3, "апреля": 4, "мая": 5, "июня": 6,
+    "июля": 7, "августа": 8, "сентября": 9, "октября": 10, "ноября": 11, "декабря": 12,
+}
+_UNI_EVENTS_CACHE = {"ts": 0.0, "items": [], "failed_ts": 0.0}
+
+
+def _fetch_uni_events(force=False):
+    now = time.time()
+    if not force and _UNI_EVENTS_CACHE["items"] and now - _UNI_EVENTS_CACHE["ts"] < 1800:
+        return _UNI_EVENTS_CACHE["items"]
+    if not force and now - _UNI_EVENTS_CACHE["failed_ts"] < 120:
+        return _UNI_EVENTS_CACHE["items"]
+    try:
+        req = urllib.request.Request(
+            "https://mospolytech.ru/events/",
+            headers={"User-Agent": "Mozilla/5.0 (compatible; CampusTime/1.0)"},
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            page = resp.read().decode("utf-8", "replace")
+        items = []
+        seen = set()
+        chunks = page.split("card-news-wide-list__item")
+        for chunk in chunks[1:]:
+            link_m = re.search(r'card-news-wide__link"\s+href="([^"]+)"', chunk)
+            title_m = re.search(r'card-news-wide__title">(.*?)</div>', chunk, re.S)
+            date_m = re.search(
+                r'card-news-wide__date">\s*<span>(\d{1,2})</span>\s*<span>([^<]+)<br\s*/?>\s*(\d{4})</span>',
+                chunk,
+                re.S,
+            )
+            text_m = re.search(r'card-news-wide__text">(.*?)</div>', chunk, re.S)
+            img_m = re.search(r'data-src="([^"]+)"', chunk)
+            if not (link_m and title_m and date_m):
+                continue
+            month = _UNI_MONTHS.get(re.sub(r"[^а-яё]", "", date_m.group(2).strip().lower()))
+            if not month:
+                continue
+            try:
+                ev_date = datetime(int(date_m.group(3)), month, int(date_m.group(1)))
+            except ValueError:
+                continue
+            if ev_date < datetime.utcnow() - timedelta(days=45):
+                continue
+            title = re.sub(r"<[^>]+>", " ", html_lib.unescape(title_m.group(1)))
+            title = re.sub(r"\s+", " ", title).strip()
+            desc = ""
+            if text_m:
+                desc = re.sub(r"<[^>]+>", " ", html_lib.unescape(text_m.group(1)))
+                desc = re.sub(r"\s+", " ", desc).strip()
+                if desc.endswith("..."):
+                    desc = desc[:-3].rstrip() + "…"
+            link = link_m.group(1).strip()
+            if link.startswith("/"):
+                link = "https://mospolytech.ru" + link
+            img = img_m.group(1).strip() if img_m else ""
+            if img.startswith("/"):
+                img = "https://mospolytech.ru" + img
+            key = link or title
+            if not title or key in seen:
+                continue
+            seen.add(key)
+            items.append(
+                {
+                    "id": re.sub(r"[^a-z0-9]+", "-", link.rstrip("/").split("/")[-1].lower())[:48] or str(len(items)),
+                    "dateIso": ev_date.strftime("%Y-%m-%d"),
+                    "title": title,
+                    "text": desc,
+                    "url": link,
+                    "image": img,
+                    "source": "Внеучебка · Мосполитех",
+                }
+            )
+        if items:
+            items.sort(key=lambda x: x["dateIso"])
+            _UNI_EVENTS_CACHE["items"] = items
+            _UNI_EVENTS_CACHE["ts"] = now
+            return items
+        _UNI_EVENTS_CACHE["failed_ts"] = now
+    except Exception as e:
+        print(f"!!! Ошибка загрузки внеучебных событий: {e}")
+        _UNI_EVENTS_CACHE["failed_ts"] = now
+    return _UNI_EVENTS_CACHE["items"]
+
+
+@app.route("/api/events")
+def uni_events():
+    items = _fetch_uni_events(force=request.args.get("refresh") == "1")
+    return jsonify(
+        {
+            "events": items,
+            "source": "Мосполитех",
+            "url": "https://mospolytech.ru/events/",
+        }
+    )
 
 
 @app.route("/schedule")
