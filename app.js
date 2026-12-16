@@ -3391,11 +3391,10 @@ function renderAuthCard() {
             <p class="auth-subtitle">Цифровой помощник студента Московского Политеха: расписание, дедлайны и дорога до корпуса — в одном месте.</p>
             ${tabsHtml}
             <div class="auth-steps-mini">
-                <div><span>1</span><b>Откройте личный кабинет</b><small>Войдите через ЛК Мосполитеха в новой вкладке</small></div>
-                <div><span>2</span><b>Выберите группу и себя</b><small>Расписание подтянется автоматически</small></div>
+                <div><span>1</span><b>Выберите свою группу</b><small>Найдите номер в базе Мосполитеха</small></div>
+                <div><span>2</span><b>Укажите себя</b><small>ФИО появится в профиле и на главной</small></div>
             </div>
-            <a class="btn" href="https://e.mospolytech.ru/#/home" target="_blank" rel="noopener">Войти через ЛК Мосполитеха ↗</a>
-            <button type="button" class="auth-secondary" data-a="reg-start">Выбрать свою группу</button>
+            <button type="button" class="btn" data-a="reg-start">Выбрать свою группу</button>
         `;
         return;
     }
@@ -3519,13 +3518,6 @@ function askQuestion(rawQ) {
 }
 
 const A = {
-    login() {
-        A['open-lk']();
-    },
-    'open-lk'() {
-        window.open('https://e.mospolytech.ru/#/home', '_blank', 'noopener,noreferrer');
-        toast('ЛК открыт в новой вкладке. После входа вернитесь и выберите группу.');
-    },
     logout() {
         S.userName = '';
         S.group = '';
@@ -4419,6 +4411,8 @@ function render(isTabChange = false) {
         syncLogos();
         syncThemeButtons();
         $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
+        const sideUser = $('#side-user');
+        if (sideUser) sideUser.innerHTML = `<b>${esc(S.userName)}</b><span>Группа ${esc(S.group)}</span>`;
 
         const profBtn = $('#top-profile-btn');
         if (profBtn) profBtn.classList.toggle('active-profile', S.tab === 'me');
