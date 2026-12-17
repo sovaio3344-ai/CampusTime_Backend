@@ -1,5 +1,5 @@
-const CACHE_NAME = 'mospoly-portal-v15';
-const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './assets/putin.jpg'];
+const CACHE_NAME = 'mospoly-portal-v16';
+const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg', './icon-192.png', './apple-touch-icon.png', './assets/putin.jpg'];
 
 self.addEventListener('install', event => {
     event.waitUntil(

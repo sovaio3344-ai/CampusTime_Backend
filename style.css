@@ -2467,7 +2467,8 @@ textarea:focus {
     }
 
     .mtop .logo,
-    .mtop .mp-logo-img {
+    .mtop .mp-logo-img,
+    .mtop .mp-logo {
         height: 28px;
         max-width: 120px;
     }
@@ -2748,7 +2749,8 @@ nav .on::before {
     padding: 16px 0;
 }
 
-.auth-logo .mp-logo-img {
+.auth-logo .mp-logo-img,
+.auth-logo .mp-logo {
     max-width: 220px;
     height: 58px;
 }
@@ -2837,7 +2839,8 @@ nav .on::before {
     margin-bottom: 18px;
 }
 
-.auth-card-logo .mp-logo-img {
+.auth-card-logo .mp-logo-img,
+.auth-card-logo .mp-logo {
     height: 34px;
     max-width: 150px;
 }
@@ -8021,19 +8024,29 @@ textarea:hover {
     color: var(--mu);
 }
 
-/* ---------- Desktop calibrated scale (1.15x), short viewport guard ---------- */
+/* ---------- Desktop calibrated scale (1.15x), fixed shell, short viewport guard ---------- */
 @media (min-width: 900px) {
     html {
         zoom: 1.15;
     }
 
     #app {
+        display: block;
         min-height: calc(100vh / 1.15);
     }
 
     aside {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 232px;
         height: calc(100vh / 1.15) !important;
         max-height: calc(100vh / 1.15) !important;
+        z-index: 20;
+    }
+
+    .main-col {
+        margin-left: 232px;
     }
 
     #daycard-overlay,
@@ -8045,6 +8058,11 @@ textarea:hover {
         bottom: auto;
         width: calc(100vw / 1.15);
         height: calc(100vh / 1.15);
+    }
+
+    .notif-card,
+    .headman-card {
+        max-height: min(86vh, 100%);
     }
 }
 
@@ -8070,25 +8088,8 @@ textarea:hover {
     }
 }
 
-.side-user {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 8px 10px;
-    margin-bottom: 4px;
-}
-
-.side-user b {
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.3;
-    color: var(--tx);
-}
-
-.side-user span {
-    font-size: 11.5px;
-    line-height: 1.3;
-    color: var(--mu);
+body.modal-open {
+    overflow: hidden !important;
 }
 
 /* ---------- Mobile: compact, no gigantism, zero horizontal scroll ---------- */
@@ -8732,27 +8733,28 @@ textarea:focus {
 
 .reward-sticker {
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    overflow: hidden;
+    top: 13px;
+    right: 13px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--rw) 15%, transparent);
+    color: var(--rw);
     pointer-events: none;
-    z-index: 0;
+    z-index: 1;
 }
 
 .reward-sticker svg {
-    position: absolute;
-    right: -16px;
-    top: -18px;
-    width: 80px;
-    height: 80px;
-    transform: rotate(-8deg);
-    opacity: 0.9;
-    filter: brightness(0.84) saturate(1.08);
+    display: block;
+    width: 21px;
+    height: 21px;
 }
 
-:root[data-theme="light"] .reward-sticker svg {
-    opacity: 0.86;
-    filter: brightness(0.94) saturate(1.04);
+:root[data-theme="light"] .reward-sticker {
+    background: color-mix(in srgb, var(--rw) 12%, transparent);
+    color: color-mix(in srgb, var(--rw) 78%, #14161C);
 }
 
 .reward-kicker {
@@ -8818,11 +8820,6 @@ textarea:focus {
 @media (max-width: 768px) {
     .reward-tile {
         min-height: 132px;
-    }
-
-    .reward-sticker svg {
-        width: 78px;
-        height: 78px;
     }
 
     aside {
@@ -9269,25 +9266,6 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     animation: ctDotPulse 2.6s ease-in-out infinite;
 }
 
-@keyframes ctStickerFloat {
-    0%, 100% { transform: rotate(-8deg) translateY(0); }
-    50% { transform: rotate(-5deg) translateY(-3px); }
-}
-
-.reward-sticker svg {
-    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-    animation: ctStickerFloat 6s ease-in-out infinite;
-}
-
-.reward-tile:nth-child(2n) .reward-sticker svg { animation-delay: -2s; }
-.reward-tile:nth-child(3n) .reward-sticker svg { animation-delay: -4s; }
-
-.reward-tile:hover .reward-sticker svg,
-.reward-tile:focus-visible .reward-sticker svg {
-    animation: none;
-    transform: rotate(-5deg) translateY(-2px) scale(1.05);
-}
-
 #view.animate-tab .rewards-grid > .reward-tile,
 .modal-rewards-grid > .reward-tile {
     animation: ctPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -9337,5 +9315,114 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     .bg-spot {
         transform: none !important;
         transition: none !important;
+    }
+}
+
+/* ---------- Brandbook logo: clean vector mark, point leaves a trail ---------- */
+.mp-logo {
+    color: #F4F6FF;
+    overflow: visible;
+}
+
+:root[data-theme="light"] .mp-logo {
+    color: #14161C;
+}
+
+.mp-logo .mp-stop-a {
+    stop-color: currentColor;
+    stop-opacity: 1;
+}
+
+.mp-logo .mp-stop-b {
+    stop-color: currentColor;
+    stop-opacity: 0.66;
+}
+
+.mp-logo .mp-ring-static {
+    display: none;
+}
+
+.mp-logo .mp-ring-live {
+    animation: mpRingFade 6s linear infinite;
+}
+
+.mp-logo .mp-sweep {
+    animation: mpSweep 6s linear infinite;
+}
+
+.mp-logo .mp-head {
+    transform-box: view-box;
+    transform-origin: 38.3px 38.3px;
+    animation: mpOrbit 6s linear infinite;
+}
+
+.mp-logo .mp-word {
+    animation: mpWord 48s ease-in-out infinite;
+}
+
+.mp-logo .mp-ring-live .mp-v {
+    opacity: 0;
+    animation: mpTick 48s linear infinite;
+}
+
+.mp-logo .mp-ring-live .mp-v:nth-child(1) { animation-delay: -48s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(2) { animation-delay: -42s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(3) { animation-delay: -36s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(4) { animation-delay: -30s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(5) { animation-delay: -24s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(6) { animation-delay: -18s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(7) { animation-delay: -12s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(8) { animation-delay: -6s; }
+
+@keyframes mpSweep {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes mpOrbit {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes mpRingFade {
+    0% { opacity: 0; }
+    6% { opacity: 1; }
+    80% { opacity: 1; }
+    93%, 100% { opacity: 0; }
+}
+
+@keyframes mpTick {
+    0%, 12.49% { opacity: 1; }
+    12.5%, 100% { opacity: 0; }
+}
+
+@keyframes mpWord {
+    0%, 44.8% { opacity: 1; }
+    50%, 62.5% { opacity: 0; }
+    67.8%, 100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mp-logo .mp-ring-live {
+        display: none;
+    }
+
+    .mp-logo .mp-ring-static {
+        display: block;
+    }
+
+    .mp-logo .mp-word,
+    .mp-logo .mp-head,
+    .mp-logo .mp-sweep,
+    .mp-logo .mp-v {
+        animation: none !important;
+    }
+
+    .mp-logo .mp-head {
+        transform: none !important;
+    }
+
+    .mp-logo .mp-word {
+        opacity: 1 !important;
     }
 }

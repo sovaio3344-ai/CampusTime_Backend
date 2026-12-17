@@ -152,10 +152,66 @@ function syncThemeButtons() {
     document.querySelectorAll('.sunmoon-btn').forEach(btn => { btn.innerHTML = svg; });
 }
 
+const LOGO_WORD_PATHS = [
+    'M118.4,32.3v-9.2l-4.4,5-4.4-5v9.2h-4v-15.7h2.6l5.8,6.7,5.8-6.7h2.6v15.7h-4Z',
+    'M142.8,24.5c0,4.4-3.6,8-8,8s-8-3.6-8-8,3.6-8,8-8,8,3.6,8,8ZM130.7,24.5c0,2.6,1.9,4.2,4,4.2s4-1.6,4-4.2-2-4.2-4-4.2-4,1.6-4,4.2Z',
+    'M160.3,19.4l-2.4,2.6c-1.3-1.2-2.4-1.6-3.8-1.6-2.1,0-4,1.6-4,4.2s1.9,4.2,4,4.2,2.5-.4,3.8-1.6l2.4,2.6c-1.5,1.8-3.7,2.9-6.2,2.9-4.4,0-8-3.6-8-8s3.6-8,8-8,4.7,1.1,6.2,2.9Z',
+    'M168.4,32.3h-4v-15.7h4v5.7h2.3l4.1-5.7h4.4l-5.4,7.6,5.7,8h-4.4l-4.4-6.1h-2.3v6.1Z',
+    'M197.6,24.5c0,4.4-3.6,8-8,8s-8-3.6-8-8,3.6-8,8-8,8,3.6,8,8ZM185.5,24.5c0,2.6,1.9,4.2,4,4.2s4-1.6,4-4.2-2-4.2-4-4.2-4,1.6-4,4.2Z',
+    'M210.1,16.7c3.7,0,5.4,1.6,5.4,4.3s-.6,2.7-2.1,3.2c1.9.4,2.8,1.8,2.8,3.5,0,3.3-1.8,4.7-6.1,4.7h-8.2v-15.7h8.2ZM205.9,22.9h4c1.1,0,1.6-.6,1.6-1.4s-.5-1.4-1.7-1.4h-3.9v2.8ZM210.3,29c1.5,0,2-.7,2-1.6s-.5-1.6-1.9-1.6h-4.4v3.2h4.4Z',
+    'M233.8,19.4l-2.4,2.6c-1.3-1.2-2.4-1.6-3.8-1.6-2.1,0-4,1.6-4,4.2s1.9,4.2,4,4.2,2.5-.4,3.8-1.6l2.4,2.6c-1.5,1.8-3.7,2.9-6.2,2.9-4.4,0-8-3.6-8-8s3.6-8,8-8,4.7,1.1,6.2,2.9Z',
+    'M241.8,32.3h-4v-15.7h4v5.7h2.3l4.1-5.7h4.4l-5.4,7.6,5.7,8h-4.4l-4.4-6.1h-2.3v6.1Z',
+    'M267,32.3v-9.2l-8,9.2h-2.6v-15.7h4v9.2l8-9.2h2.6v15.7h-4Z',
+    'M286.9,32.3v-9.2l-8,9.2h-2.6v-15.7h4v9.2l8-9.2h2.6v15.7h-4ZM278.7,10.6h2.8c0,1.1.9,2,2.2,2s2.2-.9,2.2-2h2.7c0,2.8-2.2,4.8-4.9,4.8s-4.9-2-4.9-4.8Z',
+    'M116.5,61.6v-11.8h-6.8v11.8h-4v-15.7h14.8v15.7h-4Z',
+    'M140.9,53.7c0,4.4-3.6,8-8,8s-8-3.6-8-8,3.6-8,8-8,8,3.6,8,8ZM128.8,53.7c0,2.6,1.9,4.2,4,4.2s4-1.6,4-4.2-2-4.2-4-4.2-4,1.6-4,4.2Z',
+    'M146.9,61.6h-4.2l7.2-15.7h2.6l7.2,15.7h-4.2l-4.3-9.8-4.3,9.8Z',
+    'M173.7,61.6v-9.2l-8,9.2h-2.6v-15.7h4v9.2l8-9.2h2.6v15.7h-4Z',
+    'M190.4,61.6h-3.9v-11.8h-4.9v-3.9h13.7v3.9h-4.9v11.8Z',
+    'M212.4,49.9c.7,1.4.7,3.6.2,4.9h-10.9c0,2.1,1.8,3.3,3.9,3.3s3.3-.4,4.7-1.1l2.1,2.3c-1.7,1.3-4,2.4-6.8,2.4-4.8,0-8-3.4-8-8s3-8,7.9-8,5.7,1.6,6.9,4.2ZM201.9,52.3h7.2c0-.4-.1-.9-.4-1.3-.5-1-1.7-1.8-3.2-1.8-2.1,0-3.6,1.5-3.6,3Z',
+    'M219.7,61.6h-4.6l6.1-8.1-5.8-7.5h4.6l3.5,4.3,3.4-4.3h4.6l-5.8,7.7,6.1,8h-4.6l-3.8-4.8-3.7,4.8Z'
+];
+
+const MP_RING_CLIP = 'M-1-1h78.6v78.6H-1Z M38.3 21.5a16.8 16.8 0 1 0 0 33.6 16.8 16.8 0 1 0 0-33.6Z';
+
+function mpRingCircle(r, sw, dash, off, cap) {
+    return `<circle cx="38.3" cy="38.3" r="${r}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ''}${off ? ` stroke-dashoffset="${off}"` : ''}${cap ? ` stroke-linecap="${cap}"` : ''}/>`;
+}
+
+const MP_RING_VARIANTS = [
+    [19.7, 22.7, 25.7, 28.7, 31.7, 34.7].map(r => mpRingCircle(r, 1.9, '0 2.35', 0, 'round')).join(''),
+    [20, 23.6, 27.2, 30.8, 34.4].map(r => mpRingCircle(r, 1.25)).join(''),
+    mpRingCircle(27.55, 21.4, '1.15 2.15'),
+    `<g transform="rotate(28 38.3 38.3)"><path d="${Array.from({ length: 20 }, (_, i) => `M${(-4 + i * 4.4).toFixed(1)} -4V80.6`).join('')}" stroke-width="1.7"/></g>`,
+    `<path d="${Array.from({ length: 17 }, (_, i) => `M-2 ${(4.6 + i * 4.35).toFixed(1)}H78.6`).join('')}" stroke-width="2.3"/>`,
+    `<path d="${Array.from({ length: 17 }, (_, i) => `M${(4.6 + i * 4.35).toFixed(1)} -2V78.6`).join('')}" stroke-width="2.3"/>`,
+    [20.6, 27.55, 34.5].map(r => mpRingCircle(r, 4.3, '3.4 3.5')).join(''),
+    [20, 23.6, 27.2, 30.8, 34.4].map((r, i) => `<circle cx="38.3" cy="38.3" r="${r}" pathLength="100" stroke-width="1.3" stroke-dasharray="46 54" stroke-dashoffset="${-(i * 14)}" stroke-linecap="round"/>`).join('')
+];
+
+let _logoUid = 0;
+
 function getLogoSvg() {
-    const isDark = getCurrentTheme() !== 'light';
-    const src = isDark ? './logo-white.svg' : './logo-black.svg';
-    return `<img class="mp-logo-img" src="${src}" alt="Московский Политех">`;
+    const u = `mp${++_logoUid}`;
+    const words = LOGO_WORD_PATHS.map(d => `<path d="${d}"/>`).join('');
+    const variants = MP_RING_VARIANTS.map(v => `<g class="mp-v">${v}</g>`).join('');
+    return `<svg class="mp-logo" viewBox="0 0 290.9 76.6" role="img" aria-label="Московский Политех" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <clipPath id="${u}-c"><path clip-rule="evenodd" d="${MP_RING_CLIP}"/></clipPath>
+        <linearGradient id="${u}-g" x1="66" y1="6" x2="12" y2="68" gradientUnits="userSpaceOnUse">
+          <stop offset="0" class="mp-stop-a"/><stop offset="1" class="mp-stop-b"/>
+        </linearGradient>
+        <mask id="${u}-m" maskUnits="userSpaceOnUse" x="0" y="0" width="76.6" height="76.6">
+          <circle class="mp-sweep" cx="38.3" cy="38.3" r="27.55" fill="none" stroke="#fff" stroke-width="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </mask>
+      </defs>
+      <g class="mp-word" fill="currentColor">${words}</g>
+      <g fill="none" stroke="url(#${u}-g)">
+        <g class="mp-ring-static" clip-path="url(#${u}-c)">${MP_RING_VARIANTS[0]}</g>
+        <g class="mp-ring-live" clip-path="url(#${u}-c)" mask="url(#${u}-m)">${variants}</g>
+      </g>
+      <circle class="mp-head" cx="66.9" cy="38.3" r="9.7" fill="currentColor"/>
+    </svg>`;
 }
 
 function syncLogos() {
@@ -214,61 +270,17 @@ const SAFETY_BUFFER = 5;
 const STREAK_DAYS = 4;
 
 const REWARD_STICKERS = {
-    bolt: {
-        c1: '#FFE08A', c2: '#FFB224', c3: '#D95F00', s1: '#9A4A06', s2: '#4A1D02',
-        glyph: `<path d="M65 29 42 60h13l-4 24 23-34H60l5-21z"/>`
-    },
-    fire: {
-        c1: '#FFB08F', c2: '#FF5A3C', c3: '#C81E4A', s1: '#9F1239', s2: '#4C0519',
-        glyph: `<path d="M59 27c1 9-4 14-8 18-4 4-7 9-7 15 0 9 7 15 15 15 9 0 16-7 16-16 0-8-5-14-10-19 0 4-2 7-4 9-1-8-1-15-2-22z"/>`
-    },
-    check: {
-        c1: '#9BF0B4', c2: '#2BC766', c3: '#0B8A5A', s1: '#065F46', s2: '#022C22',
-        glyph: `<path d="M40 57l12 12 26-28" fill="none" stroke="#FDFDFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`
-    },
-    plan: {
-        c1: '#B4BFFF', c2: '#6675FF', c3: '#4338CA', s1: '#3730A3', s2: '#1E1B4B',
-        glyph: `<rect x="38" y="29" width="40" height="52" rx="9"/><rect x="48" y="24" width="20" height="10" rx="5"/><rect x="46" y="42" width="24" height="5" rx="2.5" fill="rgba(0,0,0,.28)"/><rect x="46" y="53" width="24" height="5" rx="2.5" fill="rgba(0,0,0,.28)"/><rect x="46" y="64" width="15" height="5" rx="2.5" fill="rgba(0,0,0,.28)"/>`
-    },
-    books: {
-        c1: '#7DD3FC', c2: '#0EA5E9', c3: '#0369A1', s1: '#075985', s2: '#082F49',
-        glyph: `<rect x="34" y="31" width="17" height="50" rx="4"/><rect x="55" y="26" width="17" height="55" rx="4"/><rect x="76" y="35" width="13" height="46" rx="4" transform="rotate(8 82 58)"/><rect x="39" y="41" width="7" height="4" rx="2" fill="rgba(0,0,0,.25)"/><rect x="60" y="37" width="7" height="4" rx="2" fill="rgba(0,0,0,.25)"/><rect x="60" y="72" width="7" height="4" rx="2" fill="rgba(0,0,0,.25)"/>`
-    },
-    route: {
-        c1: '#F0ABFC', c2: '#D946EF', c3: '#A21CAF', s1: '#86198F', s2: '#4A044E',
-        glyph: `<path d="M58 25c-13 0-23 10-23 23 0 17 23 35 23 35s23-18 23-35c0-13-10-23-23-23z"/><circle cx="58" cy="48" r="8" fill="rgba(0,0,0,.28)"/>`
-    }
+    bolt: `<path d="M13.2 2.5 5.2 13.4h5.6l-1 8.1 8-10.9h-5.6l1-8.1Z"/>`,
+    fire: `<path d="M12 3c.4 2.7 2.1 4.1 3.3 5.9a6 6 0 0 1 1 3.3 4.4 4.4 0 0 1-8.8.2c0-1.6.6-2.8 1.6-4 .3 1 .9 1.7 1.6 2.2.1-2.8.7-5.4 1.3-7.6Z"/><path d="M12.1 14.6c1 .6 1.6 1.4 1.6 2.4a1.9 1.9 0 0 1-3.8 0c0-.9.7-1.7 2.2-2.4Z"/>`,
+    check: `<path d="m4.8 12.6 4.5 4.6L19.2 7.1"/>`,
+    plan: `<rect x="5" y="4" width="14" height="17" rx="3"/><path d="M9 4v-.5A1.5 1.5 0 0 1 10.5 2h3A1.5 1.5 0 0 1 15 3.5V4"/><path d="M8.8 10h6.4M8.8 13.8h6.4M8.8 17.6h3.8"/>`,
+    books: `<rect x="4" y="4" width="4.2" height="16" rx="1.4"/><rect x="9.8" y="4" width="4.2" height="16" rx="1.4"/><path d="m15.7 5.7 3.2-.9 3 14.5-3.2.9z"/>`,
+    route: `<path d="M12 21s6.8-5.3 6.8-10.8a6.8 6.8 0 1 0-13.6 0C5.2 15.7 12 21 12 21Z"/><circle cx="12" cy="10.2" r="2.5"/>`
 };
 
 function rewardSticker(kind) {
     const k = REWARD_STICKERS[kind] ? kind : 'check';
-    const m = REWARD_STICKERS[k];
-    return `<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="rws-${k}-face" x1="24" y1="14" x2="94" y2="100" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stop-color="${m.c1}"/>
-          <stop offset=".5" stop-color="${m.c2}"/>
-          <stop offset="1" stop-color="${m.c3}"/>
-        </linearGradient>
-        <linearGradient id="rws-${k}-side" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="${m.s1}"/>
-          <stop offset="1" stop-color="${m.s2}"/>
-        </linearGradient>
-        <radialGradient id="rws-${k}-gloss" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(36 24) rotate(52) scale(62 44)">
-          <stop offset="0" stop-color="#fff" stop-opacity=".58"/>
-          <stop offset=".55" stop-color="#fff" stop-opacity=".08"/>
-          <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-        </radialGradient>
-        <filter id="rws-${k}-emb" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="1.6" dy="2.8" stdDeviation="1.3" flood-color="#000" flood-opacity=".38"/>
-        </filter>
-      </defs>
-      <rect x="20" y="21" width="84" height="84" rx="27" fill="url(#rws-${k}-side)"/>
-      <rect x="16" y="14" width="84" height="84" rx="27" fill="url(#rws-${k}-face)" stroke="rgba(255,255,255,.45)" stroke-width="1.6"/>
-      <rect x="20" y="18" width="76" height="76" rx="23" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.2"/>
-      <rect x="16" y="14" width="84" height="84" rx="27" fill="url(#rws-${k}-gloss)"/>
-      <g fill="#FDFDFF" filter="url(#rws-${k}-emb)">${m.glyph}</g>
-    </svg>`;
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${REWARD_STICKERS[k]}</svg>`;
 }
 
 const REWARDS = [
@@ -3218,6 +3230,7 @@ function renderAllRewardsModal() {
     if (!box || !overlay) return;
     S.notifOpen = true;
     S.allRewardsOpen = true;
+    document.body.classList.add('modal-open');
     overlay.hidden = false;
 
     box.innerHTML = `
@@ -3954,12 +3967,14 @@ const A = {
     alerts() {
         S.notifOpen = true;
         S.allRewardsOpen = false;
+        document.body.classList.add('modal-open');
         $('#notif-overlay').hidden = false;
         renderNotifsModal();
     },
     'close-notifs'() {
         S.notifOpen = false;
         S.allRewardsOpen = false;
+        document.body.classList.remove('modal-open');
         $('#notif-overlay').hidden = true;
     },
     'read-notifs'() {
@@ -4061,6 +4076,7 @@ const A = {
     'close-all-rewards'() {
         S.allRewardsOpen = false;
         S.notifOpen = false;
+        document.body.classList.remove('modal-open');
         $('#notif-overlay').hidden = true;
         render();
     },
@@ -4147,6 +4163,7 @@ document.addEventListener('click', e => {
     if (e.target.id === 'notif-overlay') {
         S.notifOpen = false;
         S.allRewardsOpen = false;
+        document.body.classList.remove('modal-open');
         $('#notif-overlay').hidden = true;
         return;
     }
@@ -4275,6 +4292,7 @@ document.addEventListener('keydown', e => {
         if (S.notifOpen) {
             S.notifOpen = false;
             S.allRewardsOpen = false;
+            document.body.classList.remove('modal-open');
             $('#notif-overlay').hidden = true;
         }
         if (S.headmanOpen) {
@@ -4411,8 +4429,6 @@ function render(isTabChange = false) {
         syncLogos();
         syncThemeButtons();
         $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
-        const sideUser = $('#side-user');
-        if (sideUser) sideUser.innerHTML = `<b>${esc(S.userName)}</b><span>Группа ${esc(S.group)}</span>`;
 
         const profBtn = $('#top-profile-btn');
         if (profBtn) profBtn.classList.toggle('active-profile', S.tab === 'me');
