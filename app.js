@@ -220,10 +220,13 @@ function getLogoSvg() {
 }
 
 function syncLogos() {
-    const logo = getLogoSvg();
-    if ($('#logo-aside')) $('#logo-aside').innerHTML = logo;
-    if ($('#logo-mtop')) $('#logo-mtop').innerHTML = logo;
-    if ($('#logo-auth')) $('#logo-auth').innerHTML = logo;
+    const set = id => {
+        const el = document.getElementById(id);
+        if (el && !el.querySelector('.mp-logo')) el.innerHTML = getLogoSvg();
+    };
+    set('logo-aside');
+    set('logo-mtop');
+    set('logo-auth');
 }
 
 function shortenFioClient(fullName) {
@@ -4200,7 +4203,6 @@ document.addEventListener('click', e => {
     }
     const f = A[b.dataset.a];
     if (f) f(b.dataset.v, b);
-    syncLogos();
 });
 
 document.addEventListener('input', e => {
