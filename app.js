@@ -172,7 +172,7 @@ const LOGO_WORD_PATHS = [
     'M219.7,61.6h-4.6l6.1-8.1-5.8-7.5h4.6l3.5,4.3,3.4-4.3h4.6l-5.8,7.7,6.1,8h-4.6l-3.8-4.8-3.7,4.8Z'
 ];
 
-const MP_RING_CLIP = 'M-1-1h78.6v78.6H-1Z M38.3 21.5a16.8 16.8 0 1 0 0 33.6 16.8 16.8 0 1 0 0-33.6Z';
+const MP_RING_CLIP = 'M38.3 0a38.3 38.3 0 1 0 0 76.6 38.3 38.3 0 1 0 0-76.6Z M38.3 21.5a16.8 16.8 0 1 0 0 33.6 16.8 16.8 0 1 0 0-33.6Z';
 
 function mpRingCircle(r, sw, dash, off, cap) {
     return `<circle cx="38.3" cy="38.3" r="${r}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ''}${off ? ` stroke-dashoffset="${off}"` : ''}${cap ? ` stroke-linecap="${cap}"` : ''}/>`;
@@ -194,18 +194,26 @@ let _logoUid = 0;
 function getLogoSvg() {
     const u = `mp${++_logoUid}`;
     const words = LOGO_WORD_PATHS.map(d => `<path d="${d}"/>`).join('');
-    const variants = MP_RING_VARIANTS.map(v => `<g class="mp-v">${v}</g>`).join('');
+    const oldLayers = MP_RING_VARIANTS.map(v => `<g class="mp-vo">${v}</g>`).join('');
+    const newLayers = MP_RING_VARIANTS.map(v => `<g class="mp-v">${v}</g>`).join('');
     return `<svg class="mp-logo" viewBox="0 0 290.9 76.6" role="img" aria-label="Московский Политех" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <clipPath id="${u}-c"><path clip-rule="evenodd" d="${MP_RING_CLIP}"/></clipPath>
-        <mask id="${u}-m" maskUnits="userSpaceOnUse" x="0" y="0" width="76.6" height="76.6">
+        <mask id="${u}-mn" maskUnits="userSpaceOnUse" x="0" y="0" width="76.6" height="76.6">
           <circle class="mp-sweep" cx="38.3" cy="38.3" r="27.55" fill="none" stroke="#fff" stroke-width="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </mask>
+        <mask id="${u}-mo" maskUnits="userSpaceOnUse" x="0" y="0" width="76.6" height="76.6">
+          <rect x="0" y="0" width="76.6" height="76.6" fill="#fff"/>
+          <circle class="mp-sweep" cx="38.3" cy="38.3" r="27.55" fill="none" stroke="#000" stroke-width="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
         </mask>
       </defs>
       <g class="mp-word" fill="currentColor">${words}</g>
       <g fill="none" stroke="currentColor">
         <g class="mp-ring-static" clip-path="url(#${u}-c)">${MP_RING_VARIANTS[0]}</g>
-        <g class="mp-ring-live" clip-path="url(#${u}-c)" mask="url(#${u}-m)">${variants}</g>
+        <g class="mp-ring-live" clip-path="url(#${u}-c)">
+          <g mask="url(#${u}-mo)">${oldLayers}</g>
+          <g mask="url(#${u}-mn)">${newLayers}</g>
+        </g>
       </g>
       <circle class="mp-head" cx="66.9" cy="38.3" r="9.7" fill="currentColor"/>
     </svg>`;
@@ -4192,6 +4200,7 @@ document.addEventListener('click', e => {
     }
     const f = A[b.dataset.a];
     if (f) f(b.dataset.v, b);
+    syncLogos();
 });
 
 document.addEventListener('input', e => {

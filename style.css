@@ -9332,11 +9332,13 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     display: none;
 }
 
-.mp-logo .mp-ring-live .mp-v {
+.mp-logo .mp-ring-live .mp-v,
+.mp-logo .mp-ring-live .mp-vo {
     opacity: 0;
     animation: mpTick 64s linear infinite;
 }
 
+/* new pattern: active during its 8s redraw window */
 .mp-logo .mp-ring-live .mp-v:nth-child(1) { animation-delay: -64s; }
 .mp-logo .mp-ring-live .mp-v:nth-child(2) { animation-delay: -56s; }
 .mp-logo .mp-ring-live .mp-v:nth-child(3) { animation-delay: -48s; }
@@ -9345,6 +9347,16 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
 .mp-logo .mp-ring-live .mp-v:nth-child(6) { animation-delay: -24s; }
 .mp-logo .mp-ring-live .mp-v:nth-child(7) { animation-delay: -16s; }
 .mp-logo .mp-ring-live .mp-v:nth-child(8) { animation-delay: -8s; }
+
+/* old pattern: stays one window longer and is erased ahead of the dot */
+.mp-logo .mp-ring-live .mp-vo:nth-child(1) { animation-delay: -56s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(2) { animation-delay: -48s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(3) { animation-delay: -40s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(4) { animation-delay: -32s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(5) { animation-delay: -24s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(6) { animation-delay: -16s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(7) { animation-delay: -8s; }
+.mp-logo .mp-ring-live .mp-vo:nth-child(8) { animation-delay: 0s; }
 
 .mp-logo .mp-sweep {
     animation: mpSweep 8s cubic-bezier(.45, 0, .25, 1) infinite;
@@ -9382,6 +9394,7 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
 
     .mp-logo .mp-sweep,
     .mp-logo .mp-v,
+    .mp-logo .mp-vo,
     .mp-logo .mp-head {
         animation: none !important;
     }

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 290.9 76.6" role="img" aria-label="Московский Политех">
   <defs>
-    <clipPath id="rc"><path clip-rule="evenodd" d="M-1-1h78.6v78.6H-1Z M38.3 21.5a16.8 16.8 0 1 0 0 33.6 16.8 16.8 0 1 0 0-33.6Z"/></clipPath>
+    <clipPath id="rc"><path clip-rule="evenodd" d="M38.3 0a38.3 38.3 0 1 0 0 76.6 38.3 38.3 0 1 0 0-76.6Z M38.3 21.5a16.8 16.8 0 1 0 0 33.6 16.8 16.8 0 1 0 0-33.6Z"/></clipPath>
   </defs>
   <g fill="#111318">
     <path d="M118.4,32.3v-9.2l-4.4,5-4.4-5v9.2h-4v-15.7h2.6l5.8,6.7,5.8-6.7h2.6v15.7h-4Z"/>
