@@ -9318,7 +9318,7 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     }
 }
 
-/* ---------- Brandbook logo: clean vector mark, point leaves a trail ---------- */
+/* ---------- Brandbook logo: head dot quickly redraws the ring, then the mark rests ---------- */
 .mp-logo {
     color: #F4F6FF;
     overflow: visible;
@@ -9328,78 +9328,47 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     color: #14161C;
 }
 
-.mp-logo .mp-stop-a {
-    stop-color: currentColor;
-    stop-opacity: 1;
-}
-
-.mp-logo .mp-stop-b {
-    stop-color: currentColor;
-    stop-opacity: 0.66;
-}
-
 .mp-logo .mp-ring-static {
     display: none;
 }
 
-.mp-logo .mp-ring-live {
-    animation: mpRingFade 6s linear infinite;
+.mp-logo .mp-ring-live .mp-v {
+    opacity: 0;
+    animation: mpTick 64s linear infinite;
 }
 
+.mp-logo .mp-ring-live .mp-v:nth-child(1) { animation-delay: -64s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(2) { animation-delay: -56s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(3) { animation-delay: -48s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(4) { animation-delay: -40s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(5) { animation-delay: -32s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(6) { animation-delay: -24s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(7) { animation-delay: -16s; }
+.mp-logo .mp-ring-live .mp-v:nth-child(8) { animation-delay: -8s; }
+
 .mp-logo .mp-sweep {
-    animation: mpSweep 6s linear infinite;
+    animation: mpSweep 8s cubic-bezier(.45, 0, .25, 1) infinite;
 }
 
 .mp-logo .mp-head {
     transform-box: view-box;
     transform-origin: 38.3px 38.3px;
-    animation: mpOrbit 6s linear infinite;
+    animation: mpOrbit 8s cubic-bezier(.45, 0, .25, 1) infinite;
 }
-
-.mp-logo .mp-word {
-    animation: mpWord 48s ease-in-out infinite;
-}
-
-.mp-logo .mp-ring-live .mp-v {
-    opacity: 0;
-    animation: mpTick 48s linear infinite;
-}
-
-.mp-logo .mp-ring-live .mp-v:nth-child(1) { animation-delay: -48s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(2) { animation-delay: -42s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(3) { animation-delay: -36s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(4) { animation-delay: -30s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(5) { animation-delay: -24s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(6) { animation-delay: -18s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(7) { animation-delay: -12s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(8) { animation-delay: -6s; }
 
 @keyframes mpSweep {
-    from { stroke-dashoffset: 100; }
-    to { stroke-dashoffset: 0; }
+    0% { stroke-dashoffset: 100; }
+    20%, 100% { stroke-dashoffset: 0; }
 }
 
 @keyframes mpOrbit {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-}
-
-@keyframes mpRingFade {
-    0% { opacity: 0; }
-    6% { opacity: 1; }
-    80% { opacity: 1; }
-    93%, 100% { opacity: 0; }
+    0% { transform: rotate(0deg); }
+    20%, 100% { transform: rotate(360deg); }
 }
 
 @keyframes mpTick {
     0%, 12.49% { opacity: 1; }
     12.5%, 100% { opacity: 0; }
-}
-
-@keyframes mpWord {
-    0%, 44.8% { opacity: 1; }
-    50%, 62.5% { opacity: 0; }
-    67.8%, 100% { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -9411,18 +9380,13 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
         display: block;
     }
 
-    .mp-logo .mp-word,
-    .mp-logo .mp-head,
     .mp-logo .mp-sweep,
-    .mp-logo .mp-v {
+    .mp-logo .mp-v,
+    .mp-logo .mp-head {
         animation: none !important;
     }
 
     .mp-logo .mp-head {
         transform: none !important;
-    }
-
-    .mp-logo .mp-word {
-        opacity: 1 !important;
     }
 }

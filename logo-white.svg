@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 290.9 76.6" role="img" aria-label="Московский Политех">
   <defs>
     <clipPath id="rc"><path clip-rule="evenodd" d="M-1-1h78.6v78.6H-1Z M38.3 21.5a16.8 16.8 0 1 0 0 33.6 16.8 16.8 0 1 0 0-33.6Z"/></clipPath>
-    <linearGradient id="rg" x1="66" y1="6" x2="12" y2="68" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".66"/>
-    </linearGradient>
   </defs>
   <g fill="#FFFFFF">
     <path d="M118.4,32.3v-9.2l-4.4,5-4.4-5v9.2h-4v-15.7h2.6l5.8,6.7,5.8-6.7h2.6v15.7h-4Z"/>
@@ -25,7 +21,7 @@
     <path d="M212.4,49.9c.7,1.4.7,3.6.2,4.9h-10.9c0,2.1,1.8,3.3,3.9,3.3s3.3-.4,4.7-1.1l2.1,2.3c-1.7,1.3-4,2.4-6.8,2.4-4.8,0-8-3.4-8-8s3-8,7.9-8,5.7,1.6,6.9,4.2ZM201.9,52.3h7.2c0-.4-.1-.9-.4-1.3-.5-1-1.7-1.8-3.2-1.8-2.1,0-3.6,1.5-3.6,3Z"/>
     <path d="M219.7,61.6h-4.6l6.1-8.1-5.8-7.5h4.6l3.5,4.3,3.4-4.3h4.6l-5.8,7.7,6.1,8h-4.6l-3.8-4.8-3.7,4.8Z"/>
   </g>
-  <g clip-path="url(#rc)" fill="none" stroke="url(#rg)">
+  <g clip-path="url(#rc)" fill="none" stroke="#FFFFFF">
       <circle cx="38.3" cy="38.3" r="19.7" stroke-width="1.9" stroke-dasharray="0 2.35" stroke-linecap="round"/>
       <circle cx="38.3" cy="38.3" r="22.7" stroke-width="1.9" stroke-dasharray="0 2.35" stroke-linecap="round"/>
       <circle cx="38.3" cy="38.3" r="25.7" stroke-width="1.9" stroke-dasharray="0 2.35" stroke-linecap="round"/>

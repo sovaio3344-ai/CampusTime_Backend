@@ -198,15 +198,12 @@ function getLogoSvg() {
     return `<svg class="mp-logo" viewBox="0 0 290.9 76.6" role="img" aria-label="Московский Политех" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <clipPath id="${u}-c"><path clip-rule="evenodd" d="${MP_RING_CLIP}"/></clipPath>
-        <linearGradient id="${u}-g" x1="66" y1="6" x2="12" y2="68" gradientUnits="userSpaceOnUse">
-          <stop offset="0" class="mp-stop-a"/><stop offset="1" class="mp-stop-b"/>
-        </linearGradient>
         <mask id="${u}-m" maskUnits="userSpaceOnUse" x="0" y="0" width="76.6" height="76.6">
           <circle class="mp-sweep" cx="38.3" cy="38.3" r="27.55" fill="none" stroke="#fff" stroke-width="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
         </mask>
       </defs>
       <g class="mp-word" fill="currentColor">${words}</g>
-      <g fill="none" stroke="url(#${u}-g)">
+      <g fill="none" stroke="currentColor">
         <g class="mp-ring-static" clip-path="url(#${u}-c)">${MP_RING_VARIANTS[0]}</g>
         <g class="mp-ring-live" clip-path="url(#${u}-c)" mask="url(#${u}-m)">${variants}</g>
       </g>
