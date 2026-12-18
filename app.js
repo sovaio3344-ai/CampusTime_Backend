@@ -144,10 +144,22 @@ function applyTheme(themeName) {
     syncThemeButtons();
 }
 
+function accentInkFor(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return '#ffffff';
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return lum > 0.62 ? '#0d1016' : '#ffffff';
+}
+
 function applyAccent(hex) {
     if (!hex) return;
     const rootEl = document.documentElement;
     rootEl.style.setProperty('--acc', hex);
+    rootEl.style.setProperty('--acc-ink', accentInkFor(hex));
     rootEl.style.removeProperty('--acc2');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', hex);
@@ -1543,7 +1555,9 @@ function remoteItemToEvent(item, iso, idx) {
         w: 0,
         dateIso: iso,
         ty: item.type || '',
-        teachers: Array.isArray(item.teachers) ? item.teachers : []
+        teachers: Array.isArray(item.teachers) ? item.teachers : [],
+        link: typeof item.link === 'string' ? item.link.trim() : '',
+        location: typeof item.location === 'string' ? item.location.trim() : ''
     };
 }
 
@@ -1598,6 +1612,14 @@ const evCat = x => (x.k === 'own' || x.k === 'uni')
             ? 'cat-lab'
             : 'cat-class';
 
+function pairLinkInfo(x) {
+    const raw = x && x.k === 'pair' && typeof x.link === 'string' ? x.link.trim() : '';
+    if (!/^https?:\/\//i.test(raw)) return null;
+    const blob = `${x.location || ''} ${x.r || ''} ${x.t || ''}`.toLowerCase();
+    const online = /webinar|вебинар|сдо|lms|online|онлайн|дистант|zoom|teams|mts-link|telemost|mirapolis|pruffme/.test(blob);
+    return { url: raw, online };
+}
+
 function tasksForEvent(x, iso) {
     const date = iso || (x && x.dateIso) || '';
     if (!date || !x || x.k !== 'pair') return [];
@@ -1649,7 +1671,11 @@ const evH = (x, hl) => {
     const typeText = x.ty ? typeLabel(x.ty) : '';
     const dlTasks = x.k === 'pair' ? tasksForEvent(x, x.dateIso) : [];
     const dlHtml = dlTasks.length ? `<div class="ev-deadlines">${dlTasks.map(k => `<span class="ev-deadline"><em>Сдать</em>${esc(k.t)}</span>`).join('')}</div>` : '';
-    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div class="ev-meta">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd cat-event">Личное событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${dlHtml}${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+    const linkInfo = pairLinkInfo(x);
+    const linkHtml = linkInfo
+        ? `<a class="ev-link" href="${esc(linkInfo.url)}" target="_blank" rel="noopener" title="${linkInfo.online ? 'Открыть онлайн-пару' : 'Открыть ссылку'}">${linkInfo.online ? 'Онлайн' : 'Ссылка'} ↗</a>`
+        : '';
+    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><div class="ev-head"><b>${esc(x.t)}</b>${linkHtml}</div><div class="ev-meta">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd cat-event">Личное событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${dlHtml}${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 };
 
 function wakeInfo() {
@@ -2344,6 +2370,7 @@ function renderTaskCard(k, doneMode = false) {
     const fb = fbKey(k.lastFeedback);
     const sel = isTaskSelected(k);
     const srcBadge = k.src === 'sdo' ? ' <em class="task-src">из СДО</em>' : '';
+    const selBadge = sel ? '<em class="bd task-sel-badge">✓ Выбрано</em>' : '';
     const effortBtns = FB_KEYS.map(key => `<button type="button" class="effort-btn ${fb === key ? 'on' : ''}" data-a="fb" data-v="${k.id}:${key}" aria-pressed="${fb === key}">${FB_LABELS[key]}</button>`).join('');
     if (doneMode) {
         return `<div class="card task done ${sel ? 'selected' : ''}" data-task-id="${esc(String(k.id))}">
@@ -2352,7 +2379,7 @@ function renderTaskCard(k, doneMode = false) {
               <b class="task-title">${esc(k.t)}</b>
               <div class="task-meta">${esc(k.c)}${srcBadge} · Срок был: ${esc(dlT(k))}</div>
             </div>
-            <em class="bd ok">Выполнено</em>
+            <span class="task-badges">${selBadge}<em class="bd ok">Выполнено</em></span>
           </div>
           <div class="task-foot">
             <span class="mu">${k.doneAt ? `Отмечено ${fmtDateTime(new Date(k.doneAt))}` : 'Завершено'}</span>
@@ -2369,7 +2396,7 @@ function renderTaskCard(k, doneMode = false) {
           <b class="task-title">${esc(k.t)}</b>
           <div class="task-meta">${esc(k.c)}${srcBadge} · Срок: ${esc(dlT(k))}</div>
         </div>
-        <em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em>
+        <span class="task-badges">${selBadge}<em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em></span>
       </div>
       <div class="bar task-bar"><i style="width:${Math.min(100, Math.round(k.d * 20))}%"></i></div>
       <div class="task-meta">Оценка трудоёмкости: ~${est(k)} ч · Начать не позже: ${esc(p.start)}</div>
@@ -3644,16 +3671,9 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             <p class="mu">Срок, оценка трудоёмкости и рекомендуемое время старта — по каждому предмету.</p>
           </div>
           <div class="page-actions">
+            <button type="button" class="btn sm" data-a="sdo-toggle" aria-expanded="${S.sdoOpen}">${S.sdoOpen ? 'Скрыть СДО' : 'Из СДО'}</button>
             <button type="button" class="btn sm" data-a="task-form">${S.taskForm ? 'Закрыть' : '+ Задание'}</button>
           </div>
-        </div>
-        <div class="sdo-hero ${S.sdoOpen ? 'is-open' : ''}">
-          <div class="sdo-hero-mark"><span class="sdo-hero-pulse" aria-hidden="true"></span>СДО</div>
-          <div class="sdo-hero-copy">
-            <b>${S.sdoOpen ? 'Импорт из СДО открыт' : 'Сроки из СДО — автоматически в задания и расписание'}</b>
-            <span>${S.sdoOpen ? 'Задачи уже созданы: меняйте даты, предметы и названия — всё синхронизируется само.' : 'Загрузите файл или вставьте таблицу: предметы берутся из всего семестра, задачи создаются сами.'}</span>
-          </div>
-          <button type="button" class="btn sm sdo-hero-btn" data-a="sdo-toggle">${S.sdoOpen ? 'Скрыть импорт' : 'Импортировать из СДО'}</button>
         </div>
         <div class="tasks-toolbar">
           <div class="mode-switch" role="group" aria-label="Сортировка заданий">
@@ -3875,8 +3895,11 @@ ${renderQuietCard()}
                 ${matches.length ? `<div class="suggest-list" id="addr-suggest">${matches.map(m => `<button type="button" class="suggest-item" data-a="pick-home" data-v="${esc(m.label)}"><span>${esc(m.label)}</span><small>${esc(m.tag)}</small></button>`).join('')}</div>` : ''}
             </div>
             <div class="home-travel-row">
-                <label for="home-travel-mins">Время до вуза, минут</label>
-                <input type="number" id="home-travel-mins" min="1" max="300" step="1" inputmode="numeric" value="${S.homeTravelMins != null ? esc(String(S.homeTravelMins)) : ''}" placeholder="Например: 35">
+                <label for="home-travel-mins">Время до вуза</label>
+                <div class="home-travel-input">
+                    <input type="number" id="home-travel-mins" min="1" max="300" step="1" inputmode="numeric" value="${S.homeTravelMins != null ? esc(String(S.homeTravelMins)) : ''}" placeholder="35">
+                    <span>мин</span>
+                </div>
             </div>
             <small class="field-hint">Сколько минут занимает дорога до корпуса? Это время подставится в Навигацию, расчёт подъёма и выхода.</small>
             <button class="btn sm" data-a="save-home" style="width:100%;">Сохранить адрес и время</button>

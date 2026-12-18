@@ -659,7 +659,10 @@ def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
             if groups_list and teacher_filter
             else ""
         )
-        key = (title, time_str, lesson_type, teacher_label, groups_label)
+        location = str(subject.get("location") or "").strip()
+        raw_link = str(subject.get("link") or "").strip()
+        link = raw_link if raw_link.lower().startswith(("http://", "https://")) else ""
+        key = (title, time_str, lesson_type, teacher_label, groups_label, link)
         if key in seen:
             continue
         seen.add(key)
@@ -671,6 +674,8 @@ def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
                 "time": time_str,
                 "audience": rooms,
                 "teachers": short_t_names,
+                "location": location,
+                "link": link,
             }
         )
     return slots
