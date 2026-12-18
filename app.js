@@ -124,6 +124,7 @@ const P = {
     ai: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
     cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
     tasks: 'M5 4h14v16H5zM9 9l2 2 4-4M9 16h6',
+    reviews: 'M4 5h16v11H9l-5 4zM8 10h8M8 13h5',
     nav: 'M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
     me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',
     clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'
@@ -360,6 +361,7 @@ const NAV = [
     ['ai', 'ИИ-помощник', 'План'],
     ['cal', 'Расписание', 'Занятия'],
     ['tasks', 'Задания', 'Задания'],
+    ['reviews', 'Отзывы', 'Отзывы'],
     ['nav', 'Навигация', 'Карта']
 ];
 const pl = (n, a) => a[n % 10 == 1 && n % 100 != 11 ? 0 : (n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2];
@@ -591,6 +593,19 @@ const S = {
     selectedTasks: [],
     sdoAnchorId: '',
     taskAnchorId: '',
+    reviewSearch: '',
+    reviewSort: 'name',
+    reviewTeacher: '',
+    reviewFormOpen: false,
+    reviewRating: 0,
+    reviewText: '',
+    reviewError: '',
+    reviewSending: false,
+    reviewLimit: 30,
+    reviews: [],
+    revLoaded: false,
+    revLoading: false,
+    revTeachersLoading: false,
     tourOpen: false,
     tourStep: 0
 };
@@ -3350,6 +3365,239 @@ async function sdoParseTextRequest() {
     }
 }
 
+const REVIEW_SORTS = ['name', 'rating', 'count'];
+const REVIEW_RATE_LABELS = ['Плохо', 'Слабо', 'Нормально', 'Хорошо', 'Отлично'];
+
+function reviewKey(name) {
+    return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function reviewScore(value) {
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n) || n < 1) return 0;
+    return Math.min(5, n);
+}
+
+function reviewDateLabel(iso) {
+    const d = new Date(iso || '');
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getDate()} ${RU_MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function reviewStarsHtml(rating) {
+    const n = reviewScore(rating);
+    return `<span class="rev-item-rating" aria-label="Оценка ${n} из 5">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= n ? '' : 'off'}">★</span>`).join('')}</span>`;
+}
+
+function mergeKnownTeachers(list) {
+    const byName = new Map((S.knownTeachers || []).map(t => [String(t.full || ''), t]));
+    (list || []).forEach(t => {
+        if (t && t.full) byName.set(String(t.full), { full: String(t.full), short: t.short || shortenFioClient(t.full) });
+    });
+    S.knownTeachers = [...byName.values()].sort((a, b) => String(a.short || a.full).localeCompare(String(b.short || b.full), 'ru'));
+}
+
+function reviewCatalog(applySearch = true) {
+    const stats = new Map();
+    (S.reviews || []).forEach(r => {
+        if (!r || !r.teacher_full) return;
+        const key = reviewKey(r.teacher_full);
+        let st = stats.get(key);
+        if (!st) {
+            st = { key, full: r.teacher_full, short: r.teacher_short || shortenFioClient(r.teacher_full), sum: 0, count: 0 };
+            stats.set(key, st);
+        }
+        st.sum += reviewScore(r.rating);
+        st.count += 1;
+    });
+    const byKey = new Map();
+    (S.knownTeachers || []).forEach(t => {
+        if (!t || !t.full) return;
+        const key = reviewKey(t.full);
+        const st = stats.get(key);
+        byKey.set(key, { key, full: t.full, short: t.short || shortenFioClient(t.full), sum: st ? st.sum : 0, count: st ? st.count : 0 });
+    });
+    stats.forEach(st => {
+        if (!byKey.has(st.key)) byKey.set(st.key, { key: st.key, full: st.full, short: st.short, sum: st.sum, count: st.count });
+    });
+    let list = [...byKey.values()].map(x => ({ ...x, avg: x.count ? x.sum / x.count : 0 }));
+    const q = String(S.reviewSearch || '').trim().toLowerCase();
+    if (applySearch && q) {
+        list = list.filter(x => String(x.full).toLowerCase().includes(q) || String(x.short).toLowerCase().includes(q));
+    }
+    if (S.reviewSort === 'rating') list.sort((a, b) => (b.avg - a.avg) || (b.count - a.count) || a.short.localeCompare(b.short, 'ru'));
+    else if (S.reviewSort === 'count') list.sort((a, b) => (b.count - a.count) || (b.avg - a.avg) || a.short.localeCompare(b.short, 'ru'));
+    else list.sort((a, b) => a.short.localeCompare(b.short, 'ru') || a.full.localeCompare(b.full, 'ru'));
+    return list;
+}
+
+function renderReviewPanel(t, revs) {
+    const rating = reviewScore(S.reviewRating);
+    const stars = [1, 2, 3, 4, 5].map(n => `<button type="button" class="rev-star ${n <= rating ? 'on' : ''}" data-a="rev-rate" data-v="${n}" aria-label="${n} из 5" aria-pressed="${n <= rating}">★</button>`).join('');
+    const formOpen = S.reviewFormOpen;
+    const listHtml = revs.length
+        ? `<div class="rev-reviews">${revs.map(rv => `<div class="rev-item">
+            <div class="rev-item-head">
+              <b>Анонимный студент</b>
+              <span class="rev-item-meta">${reviewStarsHtml(rv.rating)}<span class="mu">${esc(reviewDateLabel(rv.created_at))}</span></span>
+            </div>
+            ${rv.text ? `<p>${esc(rv.text)}</p>` : '<p class="mu">Без комментария</p>'}
+          </div>`).join('')}</div>`
+        : '<div class="rev-empty">Отзывов пока нет. Будьте первым — это анонимно.</div>';
+
+    return `<div class="rev-panel">
+      <div class="rev-panel-head">
+        <b>Отзывы${t.count ? ` · ${t.count}` : ''}</b>
+        <button type="button" class="ghost sm" data-a="rev-close">Свернуть</button>
+      </div>
+      ${formOpen ? `<div class="rev-form">
+        <div class="rev-form-head">
+          <b>Ваш отзыв о преподавателе</b>
+          <button type="button" class="ghost sm" data-a="rev-cancel-form" aria-label="Закрыть форму">✕</button>
+        </div>
+        <p class="mu">Анонимно: имя, группа и аккаунт не сохраняются. Видны только оценка, текст и дата.</p>
+        <div class="rev-rate-row">
+          <div class="rev-stars" role="group" aria-label="Оценка преподавателя">${stars}</div>
+          <span class="rev-rate-label" id="rev-rate-label">${rating ? REVIEW_RATE_LABELS[rating - 1] : 'Выберите оценку'}</span>
+        </div>
+        <label class="rev-text-label">Комментарий <span class="mu">(необязательно)</span>
+          <textarea id="rev-text" maxlength="1200" placeholder="Что понравилось или что стоит улучшить?">${esc(S.reviewText || '')}</textarea>
+        </label>
+        <div class="err" id="rev-error">${esc(S.reviewError || '')}</div>
+        <div class="rev-form-foot">
+          <small class="mu">До 1200 символов · без оскорблений и личных данных</small>
+          <button type="button" class="btn sm" data-a="rev-submit" ${S.reviewSending ? 'disabled' : ''}>${S.reviewSending ? 'Отправляем…' : 'Отправить анонимно'}</button>
+        </div>
+      </div>` : ''}
+      ${listHtml}
+    </div>`;
+}
+
+function renderReviewTeacherCard(t) {
+    const activeKey = S.reviewTeacher ? reviewKey(S.reviewTeacher) : '';
+    const isOpen = activeKey === t.key;
+    const formOpen = isOpen && S.reviewFormOpen;
+    const revs = isOpen ? (S.reviews || []).filter(r => r && reviewKey(r.teacher_full) === t.key) : [];
+    const avgText = t.count ? (Math.round(t.avg * 10) / 10).toFixed(1).replace('.', ',') : '';
+    const sub = t.count
+        ? `<span class="rev-score"><i>★</i>${esc(avgText)}</span><span>· ${t.count} ${pl(t.count, ['отзыв', 'отзыва', 'отзывов'])}</span>`
+        : '<span>Пока без отзывов</span>';
+    const countLabel = t.count ? `Отзывы (${t.count})` : 'Отзывы';
+
+    return `<article class="card rev-teacher ${isOpen ? 'open' : ''}" data-rev-key="${esc(t.key)}">
+      <div class="rev-teacher-head">
+        <span class="rev-avatar" aria-hidden="true">${esc(getInitials(t.full))}</span>
+        <div class="rev-teacher-main">
+          <b>${esc(t.full)}</b>
+          <span class="rev-teacher-sub">${sub}</span>
+        </div>
+        <div class="rev-teacher-actions">
+          <button type="button" class="ghost sm" data-a="rev-open" data-v="${esc(t.full)}">${isOpen && !S.reviewFormOpen ? 'Скрыть' : esc(countLabel)}</button>
+          <button type="button" class="btn sm" data-a="rev-write" data-v="${esc(t.full)}">${formOpen ? 'Закрыть форму' : 'Оставить отзыв'}</button>
+        </div>
+      </div>
+      ${isOpen ? renderReviewPanel(t, revs) : ''}
+    </article>`;
+}
+
+function renderReviewResults() {
+    const all = reviewCatalog(false);
+    const filtered = reviewCatalog(true);
+    const limit = Math.max(30, Number(S.reviewLimit) || 30);
+    const shown = filtered.slice(0, limit);
+    const totalReviews = (S.reviews || []).length;
+    const searchQ = String(S.reviewSearch || '').trim();
+    const loadingNow = S.revLoading && !S.revLoaded;
+    const pollNote = (S.revLoading || S.revTeachersLoading)
+        ? `<span class="rev-loading-note"><i></i>${S.revTeachersLoading ? 'Список преподавателей ещё пополняется…' : 'Загружаем отзывы…'}</span>`
+        : '';
+    const meta = `<div class="rev-meta">
+      <span>Преподавателей: <b>${all.length}</b>${searchQ ? ` · найдено: <b>${filtered.length}</b>` : ''} · отзывов: <b>${totalReviews}</b></span>
+      ${pollNote}
+    </div>`;
+    let body = '';
+    if (loadingNow && !shown.length) {
+        body = `<div class="card mu empty-state rev-state"><b>Загружаем преподавателей…</b><span>Собираем список со всех групп Мосполитеха. Обычно это занимает несколько секунд.</span></div>`;
+    } else if (S.revError && !shown.length) {
+        body = `<div class="card mu empty-state rev-state"><b>Не удалось загрузить отзывы</b><span>${esc(S.revError)}</span><button type="button" class="btn sm" data-a="rev-refresh">Повторить</button></div>`;
+    } else if (!shown.length) {
+        body = `<div class="card mu empty-state rev-state">
+          <b>${searchQ ? 'Преподаватель не найден' : 'Список преподавателей пуст'}</b>
+          <span>${searchQ ? 'Проверьте фамилию или попробуйте другой запрос.' : (S.revTeachersLoading ? 'Список ещё загружается — загляните через несколько секунд.' : 'Пока не удалось получить преподавателей из расписания.')}</span>
+          ${searchQ ? '<button type="button" class="ghost sm" data-a="rev-clear-search">Сбросить поиск</button>' : ''}
+        </div>`;
+    } else {
+        body = `<div class="rev-list-wrap">${shown.map(renderReviewTeacherCard).join('')}</div>`;
+        if (filtered.length > shown.length) {
+            const remain = filtered.length - shown.length;
+            body += `<div class="rev-more-row"><button type="button" class="ghost rev-more" data-a="rev-more">Показать ещё ${Math.min(30, remain)}</button></div>`;
+        }
+    }
+    return meta + body;
+}
+
+function renderReviewsListDom() {
+    const box = document.getElementById('rev-results');
+    if (box) box.innerHTML = renderReviewResults();
+}
+
+let ctRevPollTimer = 0;
+let ctRevPollCount = 0;
+
+async function loadReviewsData() {
+    if (S.revLoading) return;
+    S.revLoading = true;
+    const active = document.activeElement;
+    const typing = active && (active.id === 'rev-text' || active.id === 'rev-search');
+    if (S.tab === 'reviews' && !typing) render();
+    try {
+        const [tRes, rRes] = await Promise.all([
+            fetch('/api/teachers').catch(() => null),
+            fetch('/api/reviews').catch(() => null)
+        ]);
+        let okAny = false;
+        if (tRes && tRes.ok) {
+            const tData = await tRes.json().catch(() => null);
+            if (tData) {
+                okAny = true;
+                if (Array.isArray(tData.teachers) && tData.teachers.length) mergeKnownTeachers(tData.teachers);
+                S.revTeachersLoading = !!tData.loading;
+            }
+        }
+        if (rRes && rRes.ok) {
+            const rData = await rRes.json().catch(() => null);
+            if (rData) {
+                okAny = true;
+                if (Array.isArray(rData.reviews)) S.reviews = rData.reviews;
+            }
+        }
+        if (okAny) { S.revLoaded = true; S.revError = ''; }
+        else S.revError = 'Сервер не отвечает. Попробуйте обновить ещё раз.';
+    } catch (_) {
+        S.revError = 'Сервер не отвечает. Попробуйте обновить ещё раз.';
+    }
+    S.revLoading = false;
+    const activeAfter = document.activeElement;
+    if (S.tab === 'reviews') {
+        if (activeAfter && activeAfter.id === 'rev-text') {
+            // keep the form focused and its draft intact while data refreshes
+            const rb = document.querySelector('.page-actions [data-a="rev-refresh"]');
+            if (rb) { rb.disabled = false; rb.textContent = 'Обновить'; }
+        } else if (activeAfter && activeAfter.id === 'rev-search') {
+            renderReviewsListDom();
+        } else {
+            render();
+        }
+    }
+    clearTimeout(ctRevPollTimer);
+    if (S.revTeachersLoading && S.tab === 'reviews' && ctRevPollCount < 10) {
+        ctRevPollCount += 1;
+        ctRevPollTimer = setTimeout(() => {
+            if (S.tab === 'reviews' && S.revTeachersLoading) loadReviewsData();
+        }, 7000);
+    }
+}
+
 const V = {
     home() {
         const target = homeScheduleTarget();
@@ -3731,6 +3979,28 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
           <div class="task-done-list">${doneList.map(k => renderTaskCard(k, true)).join('')}</div>
         </section>` : ''}
         <div class="att-bottom">${renderAttendanceCard()}</div>`;
+    },
+    reviews() {
+        const sortBtn = (v, label) => `<button type="button" class="mode-btn ${S.reviewSort === v ? 'on' : ''}" data-a="rev-sort" data-v="${v}">${label}</button>`;
+        return `<div class="page-head">
+          <div>
+            <h1>Отзывы о преподавателях</h1>
+            <p class="mu">Анонимные отзывы студентов обо всех преподавателях Мосполитеха. Автор не отображается и не сохраняется.</p>
+          </div>
+          <div class="page-actions">
+            <button type="button" class="ghost sm" data-a="rev-refresh" ${S.revLoading ? 'disabled' : ''}>${S.revLoading ? 'Обновляем…' : 'Обновить'}</button>
+          </div>
+        </div>
+        <div class="rev-toolbar">
+          <div class="rev-search">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+            <input type="search" id="rev-search" placeholder="Найти преподавателя по фамилии или ФИО" value="${esc(S.reviewSearch || '')}" autocomplete="off" spellcheck="false" aria-label="Поиск преподавателя">
+          </div>
+          <div class="mode-switch rev-sort" role="group" aria-label="Сортировка преподавателей">
+            ${sortBtn('name', 'По алфавиту')}${sortBtn('rating', 'По оценке')}${sortBtn('count', 'По отзывам')}
+          </div>
+        </div>
+        <div id="rev-results">${renderReviewResults()}</div>`;
     },
     nav() {
         const w = wakeInfo();
@@ -4249,6 +4519,8 @@ function auth() {
     syncLogos();
 
     if (S.userName && S.group) {
+        document.documentElement.classList.remove('auth-open');
+        document.body.classList.remove('auth-open');
         authBox.hidden = true;
         appBox.hidden = false;
         render();
@@ -4257,6 +4529,8 @@ function auth() {
     }
 
     if (!S.group) S.userName = '';
+    document.documentElement.classList.add('auth-open');
+    document.body.classList.add('auth-open');
     authBox.hidden = false;
     appBox.hidden = true;
     renderAuthCard();
@@ -4408,6 +4682,10 @@ const A = {
             if (v === 'nav') {
                 setTimeout(initInteractiveMap, 50);
                 loadFreeRooms(false);
+            }
+            if (v === 'reviews') {
+                ctRevPollCount = 0;
+                loadReviewsData();
             }
         }
     },
@@ -5604,6 +5882,200 @@ A['reg-finish'] = async function () {
     enterAppWithUser(name, group);
     toast(`Добро пожаловать, ${getFirstName(S.userName)}!`);
 };
+
+A['rev-refresh'] = function () {
+    if (S.revLoading) return;
+    ctRevPollCount = 0;
+    loadReviewsData();
+};
+
+A['rev-sort'] = function (v) {
+    const next = REVIEW_SORTS.includes(v) ? v : 'name';
+    if (S.reviewSort === next) return;
+    S.reviewSort = next;
+    S.reviewLimit = 30;
+    render();
+};
+
+A['rev-open'] = function (v) {
+    const full = String(v || '');
+    if (!full) return;
+    const same = S.reviewTeacher && reviewKey(S.reviewTeacher) === reviewKey(full);
+    if (same) {
+        if (S.reviewFormOpen) {
+            S.reviewFormOpen = false;
+            S.reviewError = '';
+            render();
+            return;
+        }
+        S.reviewTeacher = '';
+        S.reviewFormOpen = false;
+        S.reviewError = '';
+        render();
+        return;
+    }
+    S.reviewTeacher = full;
+    S.reviewFormOpen = false;
+    S.reviewRating = 0;
+    S.reviewText = '';
+    S.reviewError = '';
+    S.reviewSending = false;
+    render();
+};
+
+A['rev-write'] = function (v) {
+    const full = String(v || '');
+    if (!full) return;
+    const same = S.reviewTeacher && reviewKey(S.reviewTeacher) === reviewKey(full);
+    if (same && S.reviewFormOpen) {
+        S.reviewFormOpen = false;
+        S.reviewError = '';
+        render();
+        return;
+    }
+    S.reviewTeacher = full;
+    S.reviewFormOpen = true;
+    S.reviewRating = 0;
+    S.reviewText = '';
+    S.reviewError = '';
+    S.reviewSending = false;
+    render();
+    setTimeout(() => {
+        const ta = document.getElementById('rev-text');
+        if (ta && window.innerWidth > 760) ta.focus({ preventScroll: true });
+    }, 50);
+};
+
+A['rev-cancel-form'] = function () {
+    S.reviewFormOpen = false;
+    S.reviewRating = 0;
+    S.reviewText = '';
+    S.reviewError = '';
+    S.reviewSending = false;
+    render();
+};
+
+A['rev-close'] = function () {
+    S.reviewTeacher = '';
+    S.reviewFormOpen = false;
+    S.reviewRating = 0;
+    S.reviewText = '';
+    S.reviewError = '';
+    S.reviewSending = false;
+    render();
+};
+
+A['rev-rate'] = function (v) {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n) || n < 1 || n > 5) return;
+    S.reviewRating = n;
+    S.reviewError = '';
+    document.querySelectorAll('.rev-stars .rev-star').forEach(btn => {
+        const active = Number(btn.dataset.v) <= n;
+        btn.classList.toggle('on', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    const lbl = document.getElementById('rev-rate-label');
+    if (lbl) lbl.textContent = REVIEW_RATE_LABELS[n - 1] || '';
+    const err = document.getElementById('rev-error');
+    if (err) err.textContent = '';
+};
+
+A['rev-more'] = function () {
+    S.reviewLimit = (Number(S.reviewLimit) || 30) + 30;
+    render();
+};
+
+A['rev-clear-search'] = function () {
+    S.reviewSearch = '';
+    S.reviewLimit = 30;
+    const input = document.getElementById('rev-search');
+    if (input) {
+        input.value = '';
+        renderReviewsListDom();
+        input.focus();
+    } else {
+        render();
+    }
+};
+
+A['rev-submit'] = async function () {
+    const ta = document.getElementById('rev-text');
+    if (ta) S.reviewText = ta.value;
+    const full = String(S.reviewTeacher || '').trim();
+    if (!full) return;
+    if (!S.reviewRating) {
+        S.reviewError = 'Поставьте оценку от 1 до 5.';
+        const err = document.getElementById('rev-error');
+        if (err) err.textContent = S.reviewError;
+        return;
+    }
+    if (S.reviewSending) return;
+    const teacher = (S.knownTeachers || []).find(t => t && reviewKey(t.full) === reviewKey(full));
+    const teacherShort = teacher && teacher.short ? teacher.short : shortenFioClient(full);
+    S.reviewSending = true;
+    S.reviewError = '';
+    const btn = document.querySelector('.rev-form [data-a="rev-submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Отправляем…'; }
+    const errBox = document.getElementById('rev-error');
+    if (errBox) errBox.textContent = '';
+    try {
+        const res = await fetch('/api/reviews', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                teacher_full: full,
+                teacher_short: teacherShort,
+                rating: S.reviewRating,
+                text: S.reviewText || ''
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Не удалось отправить отзыв. Попробуйте ещё раз.');
+        if (data.review) {
+            const rev = data.review;
+            S.reviews = [rev, ...(S.reviews || []).filter(r => String(r.id) !== String(rev.id))];
+        }
+        if (!S.knownTeachers.some(t => t && reviewKey(t.full) === reviewKey(full))) {
+            mergeKnownTeachers([{ full, short: teacherShort }]);
+        }
+        S.reviewSending = false;
+        S.reviewFormOpen = false;
+        S.reviewRating = 0;
+        S.reviewText = '';
+        S.reviewError = '';
+        S.reviewLimit = Math.max(Number(S.reviewLimit) || 30, 30);
+        render();
+        toast('Анонимный отзыв отправлен');
+    } catch (err) {
+        S.reviewSending = false;
+        const raw = err && err.message ? String(err.message) : '';
+        S.reviewError = /[А-Яа-я]/.test(raw) ? raw : 'Не удалось отправить отзыв. Проверьте соединение и попробуйте ещё раз.';
+        const btnNow = document.querySelector('.rev-form [data-a="rev-submit"]');
+        if (btnNow) { btnNow.disabled = false; btnNow.textContent = 'Отправить анонимно'; }
+        const errNow = document.getElementById('rev-error');
+        if (errNow) errNow.textContent = S.reviewError;
+    }
+};
+
+document.addEventListener('input', e => {
+    const t = e.target;
+    if (!t) return;
+    if (t.id === 'rev-search') {
+        S.reviewSearch = t.value;
+        S.reviewLimit = 30;
+        renderReviewsListDom();
+        return;
+    }
+    if (t.id === 'rev-text') {
+        S.reviewText = t.value;
+        if (S.reviewError) {
+            S.reviewError = '';
+            const err = document.getElementById('rev-error');
+            if (err) err.textContent = '';
+        }
+    }
+});
 
 document.addEventListener('input', e => {
     if (e.target && e.target.id === 'reg-manual-name') {

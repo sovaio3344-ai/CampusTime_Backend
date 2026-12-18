@@ -100,6 +100,20 @@ def init_db():
                 updated_at TEXT NOT NULL
             )
             """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS teacher_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_key TEXT NOT NULL,
+                teacher_full TEXT NOT NULL,
+                teacher_short TEXT DEFAULT '',
+                rating INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_teacher_reviews_key ON teacher_reviews (teacher_key)"
+        )
         conn.commit()
 
 
@@ -419,6 +433,93 @@ def get_teachers():
             "total": total,
             "loading": _CACHE["teacher_scan"] != "done",
         }
+    )
+
+
+def _clean_review_text(value):
+    text = str(value or "").replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[ \t]+", " ", text).strip()
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text
+
+
+@app.route("/api/reviews", methods=["GET", "POST"])
+def teacher_reviews():
+    if request.method == "GET":
+        teacher = (request.args.get("teacher") or "").strip().lower()
+        with get_db() as conn:
+            if teacher:
+                rows = conn.execute(
+                    """
+                    SELECT id, teacher_key, teacher_full, teacher_short, rating, text, created_at
+                    FROM teacher_reviews
+                    WHERE teacher_key = ?
+                    ORDER BY id DESC
+                    LIMIT 500
+                    """,
+                    (teacher,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, teacher_key, teacher_full, teacher_short, rating, text, created_at
+                    FROM teacher_reviews
+                    ORDER BY id DESC
+                    LIMIT 5000
+                    """
+                ).fetchall()
+        return jsonify({"ok": True, "reviews": [dict(r) for r in rows]})
+
+    payload = request.get_json(silent=True) or {}
+    teacher_full = re.sub(r"\s+", " ", str(payload.get("teacher_full") or "")).strip()
+    if len(teacher_full) < 2 or len(teacher_full) > 180:
+        return jsonify({"ok": False, "error": "Выберите преподавателя"}), 400
+
+    try:
+        rating = int(payload.get("rating"))
+    except (TypeError, ValueError):
+        rating = 0
+    if rating < 1 or rating > 5:
+        return jsonify({"ok": False, "error": "Поставьте оценку от 1 до 5"}), 400
+
+    text = _clean_review_text(payload.get("text"))
+    if len(text) > 1200:
+        return jsonify({"ok": False, "error": "Отзыв слишком длинный (до 1200 символов)"}), 400
+
+    teacher_short = str(payload.get("teacher_short") or "").strip()
+    if not teacher_short or len(teacher_short) > 120:
+        teacher_short = shorten_fio(teacher_full)
+    teacher_key = teacher_full.lower()
+    created_at = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO teacher_reviews
+                (teacher_key, teacher_full, teacher_short, rating, text, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (teacher_key, teacher_full, teacher_short, rating, text, created_at),
+        )
+        review_id = cur.lastrowid
+        conn.commit()
+
+    return (
+        jsonify(
+            {
+                "ok": True,
+                "review": {
+                    "id": review_id,
+                    "teacher_key": teacher_key,
+                    "teacher_full": teacher_full,
+                    "teacher_short": teacher_short,
+                    "rating": rating,
+                    "text": text,
+                    "created_at": created_at,
+                },
+            }
+        ),
+        201,
     )
 
 
