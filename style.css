@@ -9613,3 +9613,534 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
         max-width: none;
     }
 }
+
+
+/* ---------- Персонализация v2, СДО-хайп, мультивыделение, дедлайны в расписании ---------- */
+.swatch-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+:root[data-ambient="calm"] .bg-ambient,
+:root[data-ambient="calm"] .bg-spot,
+:root[data-ambient="calm"] .ambient-bg {
+    display: none !important;
+}
+
+:root[data-density="compact"] main {
+    padding-top: 14px !important;
+    padding-bottom: 18px !important;
+}
+
+:root[data-density="compact"] .card {
+    padding: 13px 14px;
+    border-radius: 16px;
+}
+
+:root[data-density="compact"] .page-head {
+    margin-bottom: 12px;
+}
+
+:root[data-density="compact"] .page-head h1 {
+    font-size: 24px;
+}
+
+:root[data-density="compact"] #nav button {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+:root[data-density="compact"] .ev {
+    padding: 8px 10px 8px 13px;
+    margin-bottom: 5px;
+}
+
+:root[data-density="compact"] .card.task {
+    padding: 10px 12px 9px 17px;
+}
+
+:root[data-density="compact"] .task-list,
+:root[data-density="compact"] .task-done-list {
+    gap: 7px;
+}
+
+:root[data-density="compact"] .effort-wrap {
+    margin-top: 7px;
+}
+
+/* СДО: заметный баннер-импорт */
+.sdo-hero {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 13px 15px;
+    margin: 0 0 14px;
+    border-radius: 18px;
+    border: 1px solid color-mix(in srgb, var(--acc) 40%, var(--ln));
+    background: color-mix(in srgb, var(--acc) 9%, var(--sf));
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.sdo-hero.is-open {
+    border-color: color-mix(in srgb, var(--acc) 62%, var(--ln));
+    background: color-mix(in srgb, var(--acc) 13%, var(--sf));
+}
+
+.sdo-hero-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--acc);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: 0.07em;
+    line-height: 1;
+}
+
+.sdo-hero-pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fff;
+    animation: sdoHeroPulse 1.9s ease-out infinite;
+}
+
+@keyframes sdoHeroPulse {
+    0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.72); }
+    70% { box-shadow: 0 0 0 7px rgba(255, 255, 255, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+
+.sdo-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
+.sdo-hero-copy b {
+    font-size: 15px;
+    line-height: 1.3;
+}
+
+.sdo-hero-copy span {
+    font-size: 12.5px;
+    color: var(--mu);
+    line-height: 1.4;
+}
+
+.sdo-hero-btn {
+    flex: none;
+    min-height: 40px;
+    padding: 9px 16px;
+}
+
+/* СДО: предпросмотр, авто-задачи, массовые действия */
+.sdo-auto-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0 0 10px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    border: 1px dashed color-mix(in srgb, var(--acc) 36%, var(--ln));
+    background: color-mix(in srgb, var(--acc) 6%, var(--s2));
+    color: var(--mu);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.sdo-auto-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--acc);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.sdo-hint {
+    color: var(--tx);
+    font-weight: 600;
+}
+
+.sdo-row {
+    grid-template-columns: 24px 142px minmax(150px, 1fr) minmax(140px, 210px) 34px;
+    transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sdo-row.off {
+    opacity: 0.55;
+}
+
+.sdo-row.sel {
+    border-color: color-mix(in srgb, var(--acc) 55%, var(--ln));
+    background: color-mix(in srgb, var(--acc) 7%, var(--s2));
+}
+
+.sdo-row-del {
+    width: 32px !important;
+    height: 32px;
+    padding: 0 !important;
+    border-radius: 9px !important;
+    color: var(--mu) !important;
+    font-size: 13px !important;
+    line-height: 1;
+}
+
+.sdo-row-del:hover {
+    color: var(--c-deadline-tx) !important;
+    border-color: color-mix(in srgb, var(--c-deadline) 45%, var(--ln)) !important;
+}
+
+.sdo-add-row {
+    align-items: center;
+}
+
+.sdo-add-btns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.sdo-linked-count {
+    font-size: 12.5px;
+}
+
+/* Задания: мультивыделение */
+.task-multi-hint {
+    margin: 8px 0 12px;
+    font-size: 12.5px;
+}
+
+.card.task {
+    cursor: default;
+}
+
+.card.task.selected {
+    border-color: var(--acc) !important;
+    background: color-mix(in srgb, var(--acc) 8%, var(--sf));
+}
+
+.card.task.done.selected {
+    border-color: var(--acc) !important;
+}
+
+.task-bulk-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    margin: 0 0 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--acc) 45%, var(--ln));
+    background: color-mix(in srgb, var(--acc) 8%, var(--sf));
+}
+
+.task-bulk-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+    min-width: 0;
+}
+
+.task-bulk-info .mu {
+    font-size: 12px;
+}
+
+.task-bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.task-del {
+    color: var(--c-deadline-tx) !important;
+}
+
+.task-del:hover {
+    border-color: color-mix(in srgb, var(--c-deadline) 45%, var(--ln)) !important;
+}
+
+.task-src {
+    display: inline-block;
+    font-style: normal;
+    font-weight: 700;
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--rd-light);
+    color: var(--acc);
+    vertical-align: 1px;
+}
+
+/* Дедлайны к занятиям и отдельными строками в расписании */
+.ev-deadlines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.ev-deadline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--c-deadline) 12%, transparent);
+    color: var(--c-deadline-tx);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.ev-deadline em {
+    font-style: normal;
+    font-weight: 800;
+    font-size: 9.5px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--c-deadline);
+    color: #fff;
+    flex: none;
+}
+
+.ev.dl-standalone {
+    --cat: var(--c-deadline);
+    --cat-tx: var(--c-deadline-tx);
+    border-color: color-mix(in srgb, var(--c-deadline) 28%, var(--ln));
+}
+
+.ev.dl-standalone:hover {
+    border-color: color-mix(in srgb, var(--c-deadline) 48%, var(--ln));
+}
+
+.ev .bd.cat-deadline {
+    background: color-mix(in srgb, var(--c-deadline) 13%, transparent);
+    color: var(--c-deadline-tx);
+}
+
+/* Профиль: время до вуза и блок персонализации */
+.home-travel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.home-travel-row label {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tx);
+}
+
+.home-travel-row input {
+    width: 118px;
+    min-width: 0;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--ln);
+    background: var(--sf);
+    color: var(--tx);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.home-travel-row input:focus {
+    border-color: var(--acc);
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 15%, transparent);
+}
+
+.me-personal-card {
+    margin-top: 14px;
+    padding: 16px;
+    background: var(--s2);
+    box-shadow: none;
+}
+
+.me-personal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.pers-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.pers-label {
+    display: block;
+    font-size: 12.5px;
+    color: var(--mu);
+    margin-top: 10px;
+}
+
+.pers-controls > .pers-label:first-child {
+    margin-top: 8px;
+}
+
+.pers-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.pers-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 2px;
+}
+
+.pers-mode {
+    margin-top: 6px;
+}
+
+.pers-mode .mode-btn {
+    flex: 1;
+    padding: 7px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+/* Тур: финальный слайд персонализации */
+.tour-card {
+    max-height: 92dvh;
+    overflow-y: auto;
+}
+
+.tour-desc {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+.tour-personalize .tour-content {
+    padding-bottom: 24px;
+}
+
+.tour-personalize .pers-controls {
+    margin-top: 14px;
+    padding: 14px 15px;
+    border: 1px solid var(--ln);
+    border-radius: 16px;
+    background: var(--s2);
+}
+
+.tour-personalize .pers-controls > .pers-label:first-child {
+    margin-top: 0;
+}
+
+.tour-personalize .theme-presets {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 8px 0 6px;
+}
+
+.tour-personalize .theme-preset-btn {
+    padding: 8px 6px;
+    font-size: 12px;
+}
+
+.tour-personalize .swatch-grid {
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.tour-personalize .pers-label {
+    margin-top: 10px;
+}
+
+@media (max-width: 760px) {
+    .sdo-hero {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .sdo-hero-copy {
+        flex: 1 1 200px;
+    }
+
+    .sdo-hero-btn {
+        width: 100%;
+    }
+
+    .sdo-row {
+        grid-template-columns: 22px minmax(0, 1fr) 34px;
+    }
+
+    .sdo-row .sdo-date,
+    .sdo-row .sdo-title,
+    .sdo-row .sdo-subject {
+        grid-column: 2;
+    }
+
+    .sdo-row .sdo-row-del {
+        grid-column: 3;
+        grid-row: 1;
+        align-self: start;
+    }
+
+    .sdo-add-btns {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    .sdo-add-btns .btn,
+    .sdo-add-btns .ghost {
+        flex: 1 1 auto;
+    }
+
+    .task-bulk-actions {
+        width: 100%;
+    }
+
+    .task-bulk-actions .ghost {
+        flex: 1 1 auto;
+    }
+
+    .pers-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .tour-personalize .theme-presets {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tour-personalize .swatch-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sdo-hero-pulse {
+        animation: none;
+    }
+}

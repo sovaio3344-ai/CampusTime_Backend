@@ -20,8 +20,18 @@ const STORAGE_KEY = 'campustime_state_v1';
 const THEMES = ['light', 'dark', 'obsidian', 'forest'];
 const ACCENT_SWATCHES = [
     '#6C7BFF', '#EC2550', '#9164C9', '#2C5BBA',
-    '#16A34A', '#0891B2', '#EA580C', '#DB2777'
+    '#16A34A', '#0891B2', '#EA580C', '#DB2777',
+    '#F59E0B', '#84CC16', '#0EA5E9', '#A855F7'
 ];
+const THEME_LABELS = {
+    light: 'Светлая',
+    dark: 'Тёмная',
+    obsidian: 'Обсидиан',
+    forest: 'Изумруд'
+};
+const AMBIENT_KEY = 'campustime_ambient_v1';
+const DENSITY_KEY = 'campustime_density_v1';
+const TOUR_SEEN_KEY = 'campustime_tour_seen_v2';
 
 const RU_MONTHS = [
     'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -141,7 +151,35 @@ function applyAccent(hex) {
     rootEl.style.removeProperty('--acc2');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', hex);
+    document.querySelectorAll('.swatch-circle').forEach(el => {
+        el.classList.toggle('on', String(el.dataset.v || '').toLowerCase() === String(hex).toLowerCase());
+    });
     try { localStorage.setItem('campustime_accent_v2', hex); } catch (_) { }
+}
+
+function getAmbientMode() {
+    try {
+        return localStorage.getItem(AMBIENT_KEY) === 'calm' ? 'calm' : 'live';
+    } catch (_) { return 'live'; }
+}
+
+function applyAmbientMode(mode) {
+    const next = mode === 'calm' ? 'calm' : 'live';
+    document.documentElement.dataset.ambient = next;
+    try { localStorage.setItem(AMBIENT_KEY, next); } catch (_) { }
+}
+
+function getDensityMode() {
+    try {
+        return localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfort';
+    } catch (_) { return 'comfort'; }
+}
+
+function applyDensityMode(mode) {
+    const next = mode === 'compact' ? 'compact' : 'comfort';
+    if (next === 'compact') document.documentElement.dataset.density = 'compact';
+    else delete document.documentElement.dataset.density;
+    try { localStorage.setItem(DENSITY_KEY, next); } catch (_) { }
 }
 
 function syncThemeButtons() {
@@ -535,7 +573,14 @@ const S = {
     sdoError: '',
     sdoRows: [],
     sdoFileName: '',
-    sdoText: ''
+    sdoText: '',
+    groupSubjects: [],
+    homeTravelMins: null,
+    selectedTasks: [],
+    sdoAnchorId: '',
+    taskAnchorId: '',
+    tourOpen: false,
+    tourStep: 0
 };
 
 const AVATARS_KEY = 'campustime_avatars_v1';
@@ -568,6 +613,7 @@ function saveLocalState() {
             dormId: S.dormId,
             campusId: S.campusId,
             customHome: S.customHome,
+            homeTravelMins: S.homeTravelMins,
             role: S.role,
             taskSort: S.taskSort,
             aiScenario: S.aiScenario,
@@ -591,6 +637,10 @@ function loadLocalState() {
         ['userName', 'group', 'dormId', 'campusId', 'customHome', 'role', 'taskSort', 'aiScenario'].forEach(k => {
             if (p[k] !== undefined) S[k] = p[k];
         });
+        if (p.homeTravelMins !== undefined && p.homeTravelMins !== null && p.homeTravelMins !== '') {
+            const hm = Math.round(Number(p.homeTravelMins));
+            S.homeTravelMins = Number.isFinite(hm) && hm > 0 ? Math.max(1, Math.min(300, hm)) : null;
+        }
         if (p.prepMins !== undefined) S.prepMins = [20, 30, 40, 60].includes(+p.prepMins) ? +p.prepMins : 40;
         if (p.subjectMultipliers && typeof p.subjectMultipliers === 'object') {
             S.subjectMultipliers = { ...S.subjectMultipliers, ...p.subjectMultipliers };
@@ -652,6 +702,7 @@ async function persistSessionToServer() {
                 state: {
                     dormId: S.dormId,
                     campusId: S.campusId,
+                    homeTravelMins: S.homeTravelMins,
                     role: S.role,
                     taskSort: S.taskSort,
                     subjectMultipliers: S.subjectMultipliers,
@@ -688,9 +739,17 @@ function getTopTwoRoutes() {
     let base;
     if (S.dormId === 'geo' && S.geoMins) {
         base = S.geoMins;
-    } else if (S.dormId === 'home' && S.customHome) {
-        const hit = ADDRESS_POOL.find(x => x.label.toLowerCase() === S.customHome.toLowerCase());
-        base = hit ? hit.mins : 36;
+    } else if (S.dormId === 'home') {
+        const manual = Math.round(Number(S.homeTravelMins));
+        if (Number.isFinite(manual) && manual > 0) {
+            base = Math.max(1, Math.min(300, manual));
+        } else if (S.customHome) {
+            const hit = ADDRESS_POOL.find(x => x.label.toLowerCase() === S.customHome.toLowerCase());
+            base = hit ? hit.mins : 36;
+        } else {
+            const row = TRAVEL_MATRIX[S.dormId] || TRAVEL_MATRIX.d1;
+            base = row[S.campusId] || 30;
+        }
     } else {
         const row = TRAVEL_MATRIX[S.dormId] || TRAVEL_MATRIX.d1;
         base = row[S.campusId] || 30;
@@ -1223,11 +1282,89 @@ async function loadAnnouncements(group) {
 }
 
 const TOUR = [
-    ['Расчёт подъёма и выхода', 'Определяет время пробуждения и выхода с учётом пути от общежития или домашнего адреса и запаса на дорогу.', 'tab', 'home', 'Главная'],
-    ['Маршруты до корпусов', 'Показывает топ-2 варианта дороги с пересадками как в Яндекс.Картах и автоматически подставляет время пути.', 'tab', 'nav', 'Навигация'],
-    ['Умный календарь', 'Показывает сетку месяцев, режим занятий, сессии и общее расписание всех преподавателей вуза.', 'tab', 'cal', 'Расписание'],
-    ['Приоритеты заданий', 'Помогает выстроить порядок работы над заданиями по срокам сдачи и оценке трудоёмкости.', 'tab', 'tasks', 'Задания']
+    {
+        title: 'Главная и расчёт подъёма',
+        text: 'Главная подскажет время пробуждения и выхода: учитываются первая пара, запас на дорогу и время на сборы. После последней пары расписание само переключится на завтрашний день.',
+        icon: 'home',
+        section: 'Главная'
+    },
+    {
+        title: 'Расписание и дедлайны',
+        text: 'Календарь показывает занятия, сессию, преподавателей и мероприятия. Сроки заданий подсвечиваются прямо в календаре и подставляются к занятию по тому же предмету.',
+        icon: 'cal',
+        section: 'Расписание'
+    },
+    {
+        title: 'Задания и импорт из СДО',
+        text: 'Импортируйте сроки из СДО файлом или текстом: задачи создаются автоматически и привязываются к предмету. Ctrl или Alt + клик по карточке выделяет несколько заданий, чтобы сразу удалить или выполнить их.',
+        icon: 'tasks',
+        section: 'Задания'
+    },
+    {
+        title: 'Маршруты до корпусов',
+        text: 'Навигация предлагает два маршрута до нужного корпуса с пересадками и стоимостью. Время пути автоматически используется в расчёте подъёма и выхода.',
+        icon: 'nav',
+        section: 'Навигация'
+    },
+    {
+        title: 'Профиль и время до вуза',
+        text: 'В профиле можно указать домашний адрес и время в пути до вуза в минутах — тогда расчёт утра и маршруты станут точнее. Здесь же достижения, роль старосты и аватар.',
+        icon: 'me',
+        section: 'Профиль'
+    },
+    {
+        title: 'Настройте всё под себя',
+        text: 'Выберите тему, цвет акцента, спокойный или живой фон и компактный вид. Настройки сохраняются и применяются сразу — их всегда можно изменить в профиле.',
+        icon: 'me',
+        section: 'Персонализация',
+        kind: 'personalize'
+    }
 ];
+
+function renderPersonalizationControls() {
+    const currentTheme = getCurrentTheme();
+    const currentAccent = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || ACCENT_SWATCHES[0];
+    const ambient = getAmbientMode();
+    const density = getDensityMode();
+    return `<div class="pers-controls">
+        <span class="pers-label">Тема оформления</span>
+        <div class="theme-presets">
+            ${THEMES.map(t => `<button type="button" class="theme-preset-btn ${currentTheme === t ? 'on' : ''}" data-a="set-theme" data-v="${t}">${esc(THEME_LABELS[t] || t)}</button>`).join('')}
+        </div>
+        <span class="pers-label">Цвет акцента</span>
+        <div class="swatch-grid">
+            ${ACCENT_SWATCHES.map(hex => `<button type="button" class="swatch-circle ${currentAccent.toLowerCase() === hex.toLowerCase() ? 'on' : ''}" style="background:${hex}" data-v="${hex}" data-a="set-accent" aria-label="Акцент ${hex}"></button>`).join('')}
+        </div>
+        <div class="pers-row">
+            <span class="pers-label">Свой оттенок акцента</span>
+            <input type="color" value="${esc(currentAccent)}" data-a="set-accent-picker" aria-label="Свой цвет акцента" style="width:42px; height:30px; padding:2px; border-radius:8px; cursor:pointer;">
+        </div>
+        <div class="pers-grid">
+            <div>
+                <span class="pers-label">Фон</span>
+                <div class="mode-switch pers-mode" role="group" aria-label="Фон">
+                    <button type="button" class="mode-btn ${ambient === 'live' ? 'on' : ''}" data-a="set-ambient" data-v="live">Живой</button>
+                    <button type="button" class="mode-btn ${ambient === 'calm' ? 'on' : ''}" data-a="set-ambient" data-v="calm">Спокойный</button>
+                </div>
+            </div>
+            <div>
+                <span class="pers-label">Плотность</span>
+                <div class="mode-switch pers-mode" role="group" aria-label="Плотность интерфейса">
+                    <button type="button" class="mode-btn ${density === 'comfort' ? 'on' : ''}" data-a="set-density" data-v="comfort">Комфорт</button>
+                    <button type="button" class="mode-btn ${density === 'compact' ? 'on' : ''}" data-a="set-density" data-v="compact">Компактно</button>
+                </div>
+            </div>
+        </div>
+    </div>`;
+}
+
+function refreshPersonalizationUi() {
+    if (S.tourOpen) {
+        renderTourSlide(S.tourStep);
+        return;
+    }
+    if (S.tab === 'me') render();
+}
 
 function tourIllustration(i) {
     if (i === 0) {
@@ -1249,6 +1386,38 @@ function tourIllustration(i) {
     if (i === 1) {
         return `<svg viewBox="0 0 440 165" fill="none">
           <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
+          <rect x="38" y="28" width="90" height="28" rx="8" fill="var(--s2)" stroke="var(--ln)"/>
+          <text x="83" y="46" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="600">Сборы</text>
+          <rect x="134" y="28" width="114" height="28" rx="8" fill="var(--blue-light)"/>
+          <text x="191" y="46" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Дорога 32 мин</text>
+          <rect x="254" y="28" width="148" height="28" rx="8" fill="var(--rd)"/>
+          <text x="328" y="46" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="11" font-weight="700">10:40 Программирование</text>
+          <rect x="38" y="70" width="364" height="64" rx="14" fill="var(--s2)"/>
+          <rect x="52" y="82" width="5" height="40" rx="2.5" fill="var(--rd)"/>
+          <text x="70" y="100" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="700">Программирование · Смирнова Е.В.</text>
+          <rect x="70" y="108" width="132" height="20" rx="6" fill="var(--rd-light)"/>
+          <text x="136" y="122" text-anchor="middle" fill="var(--rd)" font-family="Onest, sans-serif" font-size="10" font-weight="700">Сдать: ЛР №3 · 18:00</text>
+        </svg>`;
+    }
+    if (i === 2) {
+        return `<svg viewBox="0 0 440 165" fill="none">
+          <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
+          <rect x="36" y="26" width="130" height="28" rx="9" fill="var(--rd)"/>
+          <text x="101" y="44" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="12" font-weight="800">Из СДО</text>
+          <text x="180" y="44" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11" font-weight="600">задачи создаются сами</text>
+          <rect x="36" y="64" width="368" height="72" rx="12" fill="var(--s2)"/>
+          <rect x="52" y="76" width="5" height="48" rx="2.5" fill="var(--rd)"/>
+          <text x="70" y="94" fill="var(--tx)" font-family="Onest, sans-serif" font-size="13" font-weight="700">Лабораторная работа №3</text>
+          <text x="70" y="112" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11">Офисные приложения · срок в расписании</text>
+          <rect x="70" y="119" width="118" height="6" rx="3" fill="var(--ln)"/>
+          <rect x="70" y="119" width="86" height="6" rx="3" fill="var(--rd)"/>
+          <rect x="316" y="78" width="74" height="22" rx="7" fill="var(--rd-light)"/>
+          <text x="353" y="93" text-anchor="middle" fill="var(--rd)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Срочно</text>
+        </svg>`;
+    }
+    if (i === 3) {
+        return `<svg viewBox="0 0 440 165" fill="none">
+          <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
           <path d="M18 56h404M18 110h404M132 12v140M296 12v140" stroke="var(--ln)" stroke-width="2"/>
           <rect x="148" y="26" width="68" height="36" rx="10" fill="var(--pur-light)"/>
           <rect x="312" y="84" width="76" height="44" rx="12" fill="var(--blue-light)"/>
@@ -1260,36 +1429,21 @@ function tourIllustration(i) {
           <text x="233" y="125" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="800">24 мин · 67 ₽</text>
         </svg>`;
     }
-    if (i === 2) {
+    if (i === 4) {
         return `<svg viewBox="0 0 440 165" fill="none">
           <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
-          <rect x="38" y="28" width="90" height="28" rx="8" fill="var(--s2)" stroke="var(--ln)"/>
-          <text x="83" y="46" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="600">Сборы</text>
-          <rect x="134" y="28" width="114" height="28" rx="8" fill="var(--blue-light)"/>
-          <text x="191" y="46" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Дорога 32 мин</text>
-          <rect x="254" y="28" width="148" height="28" rx="8" fill="var(--rd)"/>
-          <text x="328" y="46" text-anchor="middle" fill="#fff" font-family="Onest, sans-serif" font-size="11" font-weight="700">10:40 Программирование</text>
-          <rect x="38" y="70" width="364" height="64" rx="14" fill="var(--s2)"/>
-          <rect x="52" y="82" width="5" height="40" rx="2.5" fill="var(--rd)"/>
-          <text x="70" y="100" fill="var(--tx)" font-family="Onest, sans-serif" font-size="14" font-weight="700">Программирование · Смирнова Е.В.</text>
-          <text x="70" y="119" fill="var(--mu)" font-family="Onest, sans-serif" font-size="12">Занятия, сессия и преподаватели</text>
+          <circle cx="82" cy="66" r="28" fill="var(--rd-light)"/>
+          <circle cx="82" cy="58" r="9" fill="var(--rd)"/>
+          <path d="M64 84c3-10 11-14 18-14s15 4 18 14" fill="var(--rd)"/>
+          <text x="126" y="56" fill="var(--tx)" font-family="Onest, sans-serif" font-size="16" font-weight="800">Профиль студента</text>
+          <text x="126" y="76" fill="var(--mu)" font-family="Onest, sans-serif" font-size="11">Группа 261-333 · 1 курс</text>
+          <rect x="36" y="104" width="174" height="32" rx="10" fill="var(--s2)" stroke="var(--ln)"/>
+          <text x="123" y="124" text-anchor="middle" fill="var(--tx)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Домашний адрес</text>
+          <rect x="222" y="104" width="182" height="32" rx="10" fill="var(--blue-light)"/>
+          <text x="313" y="124" text-anchor="middle" fill="var(--blue)" font-family="Onest, sans-serif" font-size="11" font-weight="700">До вуза: 35 мин</text>
         </svg>`;
     }
-    return `<svg viewBox="0 0 440 165" fill="none">
-      <rect x="18" y="12" width="404" height="140" rx="20" fill="var(--sf)" stroke="var(--ln)"/>
-      <rect x="36" y="26" width="368" height="50" rx="12" fill="var(--s2)"/>
-      <text x="52" y="47" fill="var(--tx)" font-family="Onest, sans-serif" font-size="13" font-weight="700">Лабораторная работа №3</text>
-      <rect x="324" y="34" width="66" height="22" rx="7" fill="var(--rd-light)"/>
-      <text x="357" y="49" text-anchor="middle" fill="var(--rd)" font-family="Onest, sans-serif" font-size="11" font-weight="700">Срочно</text>
-      <rect x="52" y="60" width="244" height="6" rx="3" fill="var(--ln)"/>
-      <rect x="52" y="60" width="196" height="6" rx="3" fill="var(--rd)"/>
-      <rect x="36" y="86" width="368" height="50" rx="12" fill="var(--s2)"/>
-      <text x="52" y="107" fill="var(--tx)" font-family="Onest, sans-serif" font-size="13" font-weight="700">Лабораторная работа №2</text>
-      <rect x="312" y="94" width="78" height="22" rx="7" fill="var(--pur-light)"/>
-      <text x="351" y="109" text-anchor="middle" fill="var(--pur)" font-family="Onest, sans-serif" font-size="11" font-weight="700">В планах</text>
-      <rect x="52" y="120" width="244" height="6" rx="3" fill="var(--ln)"/>
-      <rect x="52" y="120" width="142" height="6" rx="3" fill="var(--pur)"/>
-    </svg>`;
+    return '';
 }
 
 function toast(t) {
@@ -1433,6 +1587,40 @@ const evCat = x => (x.k === 'own' || x.k === 'uni')
             ? 'cat-lab'
             : 'cat-class';
 
+function tasksForEvent(x, iso) {
+    const date = iso || (x && x.dateIso) || '';
+    if (!date || !x || x.k !== 'pair') return [];
+    const due = S.tasks.filter(k => k && !k.done && k.dlIso === date && taskDueDate(k));
+    if (!due.length) return [];
+    const subj = String(x.t || '').split(' · ')[0].trim().toLowerCase();
+    if (!subj) return [];
+    return due.filter(k => {
+        const c = String(k.c || '').trim().toLowerCase();
+        if (!c || c === 'без предмета') return false;
+        return c === subj || subj.includes(c) || c.includes(subj);
+    });
+}
+
+function unlinkedDeadlinesForIso(iso, events) {
+    const due = S.tasks.filter(k => k && !k.done && k.dlIso === iso && taskDueDate(k));
+    if (!due.length) return [];
+    const attached = new Set();
+    (events || []).forEach(x => tasksForEvent(x, iso).forEach(k => attached.add(String(k.id))));
+    return due.filter(k => !attached.has(String(k.id)));
+}
+
+function deadlineEventHtml(k) {
+    const subj = String(k.c || 'Без предмета');
+    const time = k.dlTime || '23:59';
+    return `<li class="ev cat-deadline dl-standalone">
+      <div class="t">${esc(time)}<br><small>срок</small></div>
+      <div class="b">
+        <b>${esc(k.t)}</b>
+        <div class="ev-meta"><span class="mu">${esc(subj)}</span><em class="bd cat-deadline">Сдать</em></div>
+      </div>
+    </li>`;
+}
+
 const evH = (x, hl) => {
     if (x.k === 'uni') {
         return `<li class="ev uni cat-event">
@@ -1448,7 +1636,9 @@ const evH = (x, hl) => {
     }
     const cat = evCat(x);
     const typeText = x.ty ? typeLabel(x.ty) : '';
-    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div class="ev-meta">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd cat-event">Личное событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+    const dlTasks = x.k === 'pair' ? tasksForEvent(x, x.dateIso) : [];
+    const dlHtml = dlTasks.length ? `<div class="ev-deadlines">${dlTasks.map(k => `<span class="ev-deadline"><em>Сдать</em>${esc(k.t)}</span>`).join('')}</div>` : '';
+    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><b>${esc(x.t)}</b><div class="ev-meta">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd cat-event">Личное событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${dlHtml}${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 };
 
 function wakeInfo() {
@@ -2118,18 +2308,38 @@ function zoneStatus(z) {
     return { cls: 'open', label: `Открыто до ${fmt(span[1])}` };
 }
 
+function isTaskSelected(k) {
+    return S.selectedTasks.some(id => String(id) === String(k.id));
+}
+
+function renderTaskBulkBar() {
+    const ids = new Set(S.selectedTasks.map(String));
+    const chosen = S.tasks.filter(k => ids.has(String(k.id)));
+    if (!chosen.length) return '';
+    return `<div class="card task-bulk-bar">
+      <div class="task-bulk-info"><b>Выбрано заданий: ${chosen.length}</b><span class="mu">Ctrl / Alt + клик по карточке добавляет и убирает задания из выделения.</span></div>
+      <div class="task-bulk-actions">
+        <button type="button" class="ghost sm" data-a="task-bulk-done">Выполнить выбранные</button>
+        <button type="button" class="ghost sm task-del" data-a="task-bulk-del">Удалить выбранные (${chosen.length})</button>
+        <button type="button" class="ghost sm" data-a="task-bulk-clear">Снять выделение</button>
+      </div>
+    </div>`;
+}
+
 function renderTaskCard(k, doneMode = false) {
     const p = prio(k);
     const due = taskDueDate(k);
     const overdue = !doneMode && due && due.getTime() < Date.now();
     const fb = fbKey(k.lastFeedback);
+    const sel = isTaskSelected(k);
+    const srcBadge = k.src === 'sdo' ? ' <em class="task-src">из СДО</em>' : '';
     const effortBtns = FB_KEYS.map(key => `<button type="button" class="effort-btn ${fb === key ? 'on' : ''}" data-a="fb" data-v="${k.id}:${key}" aria-pressed="${fb === key}">${FB_LABELS[key]}</button>`).join('');
     if (doneMode) {
-        return `<div class="card task done">
+        return `<div class="card task done ${sel ? 'selected' : ''}" data-task-id="${esc(String(k.id))}">
           <div class="task-top">
             <div>
               <b class="task-title">${esc(k.t)}</b>
-              <div class="task-meta">${esc(k.c)} · Срок был: ${esc(dlT(k))}</div>
+              <div class="task-meta">${esc(k.c)}${srcBadge} · Срок был: ${esc(dlT(k))}</div>
             </div>
             <em class="bd ok">Выполнено</em>
           </div>
@@ -2142,11 +2352,11 @@ function renderTaskCard(k, doneMode = false) {
           </div>
         </div>`;
     }
-    return `<div class="card task ${overdue ? 'overdue' : ''}">
+    return `<div class="card task ${overdue ? 'overdue' : ''} ${sel ? 'selected' : ''}" data-task-id="${esc(String(k.id))}">
       <div class="task-top">
         <div>
           <b class="task-title">${esc(k.t)}</b>
-          <div class="task-meta">${esc(k.c)} · Срок: ${esc(dlT(k))}</div>
+          <div class="task-meta">${esc(k.c)}${srcBadge} · Срок: ${esc(dlT(k))}</div>
         </div>
         <em class="bd ${p.lbl === 'Срочно' || overdue ? 'w' : 'ok'}">${overdue ? 'Просрочено' : esc(p.lbl)}</em>
       </div>
@@ -2716,6 +2926,29 @@ function renderAiScenarioCard() {
     </div>`;
 }
 
+let persistSessionTimer = null;
+function schedulePersistSession() {
+    clearTimeout(persistSessionTimer);
+    persistSessionTimer = setTimeout(() => { persistSessionToServer(); }, 500);
+}
+
+async function loadGroupSubjects(group) {
+    const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!grp) return;
+    try {
+        const res = await fetch(`/api/subjects?group=${encodeURIComponent(grp)}`);
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (!data || !Array.isArray(data.subjects)) return;
+        const list = data.subjects.map(x => String(x || '').trim()).filter(Boolean);
+        if (!list.length) return;
+        S.groupSubjects = list;
+        const active = document.activeElement;
+        const busy = active && active.closest && active.closest('.sdo-card, .task-form-card');
+        if (!busy && S.tab === 'tasks' && !S.tourOpen) render();
+    } catch (_) { }
+}
+
 function sdoSubjects() {
     const map = new Map();
     const add = s => {
@@ -2724,6 +2957,7 @@ function sdoSubjects() {
         const k = v.toLowerCase();
         if (!map.has(k)) map.set(k, v);
     };
+    (S.groupSubjects || []).forEach(add);
     Object.values(S.baseStudyDays || {}).flat().forEach(i => add(i && i.subject));
     Object.values(S.remoteStudyDays || {}).flat().forEach(i => add(i && i.subject));
     Object.values(S.remoteSessionDays || {}).flat().forEach(i => add(i && i.subject));
@@ -2737,6 +2971,9 @@ function guessSdoSubject(title) {
     const text = String(title || '').toLowerCase();
     const hints = [
         [/word|ворд|excel|эксел|powerpoint|поверпоинт|access|офисн|office/i, [/офисн/i, /информатик/i]],
+        [/презентац|слайд|доклад/i, [/презентац/i, /офисн/i]],
+        [/документац|гост|стандарт|техническ.*документ/i, [/документац/i]],
+        [/введени.*професс|професси|специальност/i, [/професс/i, /введен/i]],
         [/c\+\+|с\+\+|python|питон|java|javascript|программи|код|алгоритм|консол|visual studio|pascal|паскал|разработк/i, [/программир/i, /алгоритм/i, /информатик/i]],
         [/sql|базы данных|база данных|mysql|postgres|бд\b/i, [/баз.*данн/i, /программир/i]],
         [/матем|интеграл|дифференц|производн|предел|алгебр|геометр|матриц|вероятност/i, [/математик/i, /алгебр/i, /геометр/i]],
@@ -2790,11 +3027,72 @@ function sdoSuggestedSubject(title, serverSubject) {
     return guessSdoSubject(title);
 }
 
+function sdoNewTaskId() {
+    const used = new Set(S.tasks.map(t => String(t.id)));
+    let id = Date.now();
+    while (used.has(String(id))) id += 1;
+    return id;
+}
+
+function sdoTaskForRow(row) {
+    if (!row || row.taskId == null) return null;
+    return S.tasks.find(t => String(t.id) === String(row.taskId)) || null;
+}
+
+function sdoRowValid(row) {
+    return !!(row && /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || '')) && String(row.title || '').trim());
+}
+
+function sdoSyncRowTask(row) {
+    if (!row || !sdoRowValid(row)) return { task: null, created: false, updated: false };
+    const title = String(row.title || '').trim().slice(0, 120);
+    const subject = String(row.subject || '').trim() || 'Без предмета';
+    const date = String(row.date || '').trim();
+    let task = sdoTaskForRow(row);
+    if (task) {
+        const changed = task.t !== title || task.c !== subject || task.dlIso !== date;
+        if (changed) {
+            task.t = title;
+            task.c = subject;
+            task.dlIso = date;
+        }
+        return { task, created: false, updated: changed };
+    }
+    const dup = S.tasks.find(t => String(t.t || '').trim().toLowerCase() === title.toLowerCase() && t.dlIso === date && String(t.c || '').trim().toLowerCase() === subject.toLowerCase());
+    if (dup) {
+        row.taskId = dup.id;
+        return { task: dup, created: false, updated: false, duplicate: true };
+    }
+    const id = sdoNewTaskId();
+    task = { id, t: title, c: subject, d: 3, dlIso: date, dlTime: '23:59', n: 0, lastFeedback: '', done: false, doneAt: 0, src: 'sdo' };
+    S.tasks.push(task);
+    row.taskId = id;
+    return { task, created: true, updated: false };
+}
+
+function sdoRowsSummary() {
+    const total = S.sdoRows.length;
+    const linked = S.sdoRows.filter(r => sdoTaskForRow(r)).length;
+    return { total, linked, missing: total - linked };
+}
+
+function sdoApplyRowSubject(row, subj) {
+    if (!row) return;
+    row.subject = subj;
+    const task = sdoTaskForRow(row);
+    if (task) {
+        task.c = String(subj || '').trim() || 'Без предмета';
+        saveLocalState();
+        schedulePersistSession();
+    }
+}
+
 function renderSdoPreview() {
     const rows = S.sdoRows;
     const subjects = sdoSubjects();
     const selectedCnt = rows.filter(r => r.checked).length;
     const allChecked = rows.length > 0 && selectedCnt === rows.length;
+    const summary = sdoRowsSummary();
     const subjectOptions = cur => {
         const curVal = String(cur || '');
         const list = subjects.slice();
@@ -2804,7 +3102,7 @@ function renderSdoPreview() {
     return `<div class="sdo-preview">
         <div class="sdo-preview-head">
             <label class="sdo-check"><input type="checkbox" id="sdo-check-all" ${allChecked ? 'checked' : ''}> <span>Выбрать все</span></label>
-            <label class="sdo-bulk"><span class="mu">Предмет для всех</span>
+            <label class="sdo-bulk"><span class="mu" id="sdo-bulk-label">${selectedCnt ? `Предмет для выбранных (${selectedCnt})` : 'Предмет для всех'}</span>
                 <select id="sdo-bulk-subject" class="sdo-bulk-select">
                     <option value="">— выбрать —</option>
                     <option value="__none__">Без предмета</option>
@@ -2812,17 +3110,28 @@ function renderSdoPreview() {
                 </select>
             </label>
         </div>
+        <div class="sdo-auto-note">
+            <span class="sdo-auto-pill">Автоматически</span>
+            Задачи создаются сами и привязываются к предмету: меняете дату, название или предмет — задача и расписание обновляются сразу.
+            <span class="sdo-hint">Ctrl / Alt + клик по строке — выбрать несколько для массовых действий.</span>
+        </div>
         <div class="sdo-preview-list">
-            ${rows.map((r, idx) => `<div class="sdo-row ${r.checked ? '' : 'off'}" data-sdo-id="${esc(r.id)}">
+            ${rows.map((r, idx) => `<div class="sdo-row ${r.checked ? 'sel' : 'off'}" data-sdo-id="${esc(r.id)}">
                 <label class="sdo-check"><input type="checkbox" data-sdo-check ${r.checked ? 'checked' : ''} aria-label="Выбрать срок ${idx + 1}"></label>
                 <input type="date" class="sdo-date ${r.date ? '' : 'sdo-missing'}" data-sdo-date value="${esc(r.date || '')}" aria-label="Дата сдачи">
                 <input type="text" class="sdo-title ${String(r.title || '').trim() ? '' : 'sdo-missing'}" data-sdo-title value="${esc(r.title || '')}" maxlength="120" aria-label="Название работы" placeholder="Название работы">
                 <select class="sdo-subject" data-sdo-subject aria-label="Предмет">${subjectOptions(r.subject)}</select>
+                <button type="button" class="ghost sm sdo-row-del" data-a="sdo-del-row" data-v="${esc(r.id)}" title="Удалить срок и задачу" aria-label="Удалить срок и задачу">✕</button>
             </div>`).join('')}
         </div>
         <div class="sdo-add-row">
             <span class="mu sdo-selected-count">${selectedCnt} из ${rows.length} выбрано</span>
-            <button type="button" class="btn sm" data-a="sdo-add" ${selectedCnt ? '' : 'disabled'}>Добавить выбранные (${selectedCnt})</button>
+            <span class="mu sdo-linked-count">${summary.missing ? `Осталось без задачи: ${summary.missing} — заполните дату и название.` : `Все сроки уже в заданиях (${summary.linked}).`}</span>
+            <div class="sdo-add-btns">
+                <button type="button" class="ghost sm" data-a="sdo-clear-selection" ${selectedCnt ? '' : 'disabled'}>Снять выделение</button>
+                <button type="button" class="ghost sm task-del" data-a="sdo-del-selected" ${selectedCnt ? '' : 'disabled'}>Удалить выбранные (${selectedCnt})</button>
+                <button type="button" class="btn sm" data-a="sdo-close">Готово</button>
+            </div>
         </div>
         <div class="err" id="sdo-err-bottom"></div>
     </div>`;
@@ -2833,7 +3142,7 @@ function renderSdoImportCard() {
         <div class="row" style="margin-bottom:4px;">
             <div>
                 <h2>Импорт сроков из СДО</h2>
-                <p class="mu sdo-lead">Откройте страницу со сроками в СДО и сохраните её (Ctrl+S → «Веб-страница, только HTML») или просто скопируйте таблицу и вставьте ниже. Предмет подставим по вашему расписанию — его можно поменять в списке.</p>
+                <p class="mu sdo-lead">Откройте страницу со сроками в СДО и сохраните её (Ctrl+S → «Веб-страница, только HTML») или просто скопируйте таблицу и вставьте ниже. Предметы берутся из всего семестра, а задачи создаются автоматически и сразу появляются в расписании у нужного предмета — их можно поправить или удалить массово.</p>
             </div>
             <button type="button" class="ghost" data-a="sdo-toggle" aria-label="Закрыть импорт">✕</button>
         </div>
@@ -2850,7 +3159,7 @@ function renderSdoImportCard() {
         </div>
         <div class="sdo-actions">
             <button type="button" class="btn sm" data-a="sdo-parse-text" ${S.sdoLoading ? 'disabled' : ''}>${S.sdoLoading ? 'Разбираем…' : 'Разобрать текст'}</button>
-            ${(S.sdoRows.length || S.sdoFileName || S.sdoText) ? '<button type="button" class="ghost sm" data-a="sdo-clear">Очистить</button>' : ''}
+            ${(S.sdoRows.length || S.sdoFileName || S.sdoText) ? '<button type="button" class="ghost sm" data-a="sdo-clear">Очистить поле</button>' : ''}
             <span class="mu sdo-status">${S.sdoLoading ? 'Читаем и ищем сроки…' : S.sdoFileName ? `Файл: ${esc(S.sdoFileName)}` : ''}</span>
         </div>
         <div class="err" id="sdo-err">${esc(S.sdoError || '')}</div>
@@ -2862,18 +3171,54 @@ function syncSdoPreviewMeta() {
     const rows = S.sdoRows;
     document.querySelectorAll('.sdo-row').forEach(rowEl => {
         const r = rows.find(x => String(x.id) === rowEl.dataset.sdoId);
-        if (r) rowEl.classList.toggle('off', !r.checked);
+        if (!r) return;
+        rowEl.classList.toggle('off', !r.checked);
+        rowEl.classList.toggle('sel', !!r.checked);
     });
     const cnt = rows.filter(r => r.checked).length;
-    const addBtn = document.querySelector('.sdo-add-row [data-a="sdo-add"]');
-    if (addBtn) {
-        addBtn.textContent = `Добавить выбранные (${cnt})`;
-        addBtn.disabled = cnt === 0;
-    }
     const countEl = document.querySelector('.sdo-add-row .sdo-selected-count');
     if (countEl) countEl.textContent = `${cnt} из ${rows.length} выбрано`;
+    const bulkLabel = document.getElementById('sdo-bulk-label');
+    if (bulkLabel) bulkLabel.textContent = cnt ? `Предмет для выбранных (${cnt})` : 'Предмет для всех';
+    const clearBtn = document.querySelector('[data-a="sdo-clear-selection"]');
+    if (clearBtn) clearBtn.disabled = cnt === 0;
+    const delBtn = document.querySelector('[data-a="sdo-del-selected"]');
+    if (delBtn) {
+        delBtn.textContent = `Удалить выбранные (${cnt})`;
+        delBtn.disabled = cnt === 0;
+    }
     const all = document.getElementById('sdo-check-all');
     if (all) all.checked = rows.length > 0 && cnt === rows.length;
+    const linked = document.querySelector('.sdo-linked-count');
+    if (linked) {
+        const summary = sdoRowsSummary();
+        linked.textContent = summary.missing ? `Осталось без задачи: ${summary.missing} — заполните дату и название.` : `Все сроки уже в заданиях (${summary.linked}).`;
+    }
+}
+
+function sdoSetAllChecked(flag) {
+    S.sdoRows.forEach(r => { r.checked = !!flag; });
+    document.querySelectorAll('.sdo-row').forEach(rowEl => {
+        const cb = rowEl.querySelector('[data-sdo-check]');
+        if (cb) cb.checked = !!flag;
+    });
+    syncSdoPreviewMeta();
+}
+
+function sdoDeleteRows(rowsToDelete) {
+    const list = Array.isArray(rowsToDelete) ? rowsToDelete.filter(Boolean) : [];
+    if (!list.length) return 0;
+    const ids = new Set(list.map(r => String(r.id)));
+    const taskIds = new Set(list.map(r => r.taskId != null ? String(r.taskId) : '').filter(Boolean));
+    S.sdoRows = S.sdoRows.filter(r => !ids.has(String(r.id)));
+    if (taskIds.size) {
+        S.tasks = S.tasks.filter(t => !taskIds.has(String(t.id)));
+        S.selectedTasks = S.selectedTasks.filter(id => !taskIds.has(String(id)));
+    }
+    saveLocalState();
+    persistSessionToServer();
+    render();
+    return list.length;
 }
 
 function sdoApplyParsedRows(rawRows) {
@@ -2887,15 +3232,31 @@ function sdoApplyParsedRows(rawRows) {
             date,
             title: title || ('Работа ' + (idx + 1)),
             subject: subject || '',
-            checked: true
+            checked: false,
+            taskId: null
         };
     });
     if (!normalized.length) throw new Error('Не получилось распознать сроки — проверьте файл или вставьте текст.');
     S.sdoRows = normalized;
+    S.sdoAnchorId = '';
+    let created = 0;
+    let duplicates = 0;
+    normalized.forEach(row => {
+        const res = sdoSyncRowTask(row);
+        if (res.created) created += 1;
+        else if (res.duplicate) duplicates += 1;
+    });
     S.sdoLoading = false;
     S.sdoError = '';
+    if (created || duplicates) {
+        saveLocalState();
+        persistSessionToServer();
+    }
     render();
-    toast(`Найдено сроков: ${normalized.length}`);
+    const parts = [`Найдено сроков: ${normalized.length}`];
+    if (created) parts.push(`создано задач: ${created}`);
+    if (duplicates) parts.push(`уже были в заданиях: ${duplicates}`);
+    toast(parts.join(' · '));
 }
 
 async function sdoParseFile(file) {
@@ -2963,6 +3324,7 @@ const V = {
             ...S.ev.filter(x => x.k === 'own' && x.dateIso === todayIso),
             ...uniEventsForIso(todayIso).map(x => ({ ...x, d: (target.date.getDay() + 6) % 7 }))
         ]);
+        const homeDeadlines = unlinkedDeadlinesForIso(todayIso, td);
         const nx = nextLessonInfo();
         const first = td.find(x => x.k === 'pair' && (isTomorrow || x.e > nowHM));
         const top = ranked()[0];
@@ -2978,7 +3340,7 @@ const V = {
         <div class="page-head">
             <div>
                 <h1 class="home-greeting"><span class="greet-dot" aria-hidden="true"></span>${esc(greeting)}, ${esc(firstName)}</h1>
-                <p class="mu">Группа ${esc(S.group)} · ${td.length ? `${dayWord} ${td.length} ${pl(td.length, ['событие', 'события', 'событий'])}` : `${dayWord} свободный день`}.</p>
+                <p class="mu">Группа ${esc(S.group)} · ${td.length ? `${dayWord} ${td.length} ${pl(td.length, ['событие', 'события', 'событий'])}` : homeDeadlines.length ? `${dayWord} ${homeDeadlines.length} ${pl(homeDeadlines.length, ['срок', 'срока', 'сроков'])}` : `${dayWord} свободный день`}.</p>
             </div>
             <div class="page-actions">
                 <button type="button" class="ghost" data-a="day-card">Карточка дня</button>
@@ -2995,7 +3357,7 @@ const V = {
         <div class="cols">
             <div class="card">
                 <div class="row card-head"><h2>${isTomorrow ? 'Расписание на завтра' : 'Расписание на сегодня'}</h2><button class="link" data-a="tab" data-v="cal">Календарь →</button></div>
-                <ul class="ev-list">${td.length ? td.map(x => evH(x, x === first)).join('') : `<li class="mu home-empty">${isTomorrow ? 'Завтра' : 'Сегодня'} занятий нет — свободный интервал для самостоятельной работы.</li>`}</ul>
+                <ul class="ev-list">${(td.length || homeDeadlines.length) ? td.map(x => evH(x, x === first)).join('') + homeDeadlines.map(deadlineEventHtml).join('') : `<li class="mu home-empty">${isTomorrow ? 'Завтра' : 'Сегодня'} занятий нет — свободный интервал для самостоятельной работы.</li>`}</ul>
             </div>
             <div class="stack">
                 <div class="card">
@@ -3122,6 +3484,9 @@ const V = {
         const safeDay = Math.min(S.selectedDayNum, m.totalDays);
         const wd = weekdayForDate(S.monthIdx, safeDay);
         const list = eventsForDate(S.monthIdx, safeDay, S.calMode);
+        const selIso = formatDateIso(S.monthIdx, safeDay);
+        const dayDeadlines = unlinkedDeadlinesForIso(selIso, list);
+        const totalDay = list.length + dayDeadlines.length;
         const fp = list.find(x => x.k === 'pair' && x.st !== 'x');
         const isToday = S.monthIdx === todayMonthIdx() && safeDay === new Date().getDate();
         const first = (isToday && S.calMode === 'study') ? list.find(x => x.k === 'pair' && x.e > hhmmNow()) : null;
@@ -3238,7 +3603,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
   <div class="card cal-day-card">
     <div class="row">
       <h2>${DAYS_SHORT[wd]}, ${safeDay} ${esc(m.genName)}</h2>
-      <span class="bd">${list.length ? `${list.length} ${pl(list.length, ['событие', 'события', 'событий'])}` : 'Свободно'}</span>
+      <span class="bd">${totalDay ? `${totalDay} ${pl(totalDay, ['событие', 'события', 'событий'])}` : 'Свободно'}</span>
     </div>
     ${fp && S.calMode !== 'teacher' ? `<div class="cal-plan-box">
       <div class="strip" aria-label="План утра перед первым занятием">
@@ -3247,7 +3612,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${esc(fp.s)}</i>
       </div>
     </div>` : ''}
-    <ul style="margin-top:10px">${list.length ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть его занятия.' : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : 'В этот день занятий и событий нет.'}</li>`}</ul>
+    <ul style="margin-top:10px">${totalDay ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') + dayDeadlines.map(deadlineEventHtml).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть его занятия.' : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : 'В этот день занятий и событий нет.'}</li>`}</ul>
   </div>
 </div>`;
     },
@@ -3261,19 +3626,23 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         const editing = S.taskEditId ? S.tasks.find(k => k.id === S.taskEditId) : null;
         const editDiff = editing ? Math.max(1, Math.min(5, Math.round(editing.d))) : 3;
         const diffOptions = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === editDiff ? 'selected' : ''}>${n} из 5${n === 1 ? ' — легко' : n === 5 ? ' — очень сложно' : ''}</option>`).join('');
-        const subjects = Array.from(new Set([
-            ...S.tasks.map(k => k.c).filter(c => c && c !== 'Без предмета'),
-            ...Object.values(S.baseStudyDays || {}).flat().map(i => i.subject).filter(Boolean)
-        ])).sort((a, b) => String(a).localeCompare(String(b), 'ru')).slice(0, 30);
+        const subjects = sdoSubjects().slice(0, 60);
         return `<div class="page-head">
           <div>
             <h1>Задания</h1>
             <p class="mu">Срок, оценка трудоёмкости и рекомендуемое время старта — по каждому предмету.</p>
           </div>
           <div class="page-actions">
-            <button type="button" class="ghost sm" data-a="sdo-toggle">${S.sdoOpen ? 'Скрыть импорт' : 'Из СДО'}</button>
             <button type="button" class="btn sm" data-a="task-form">${S.taskForm ? 'Закрыть' : '+ Задание'}</button>
           </div>
+        </div>
+        <div class="sdo-hero ${S.sdoOpen ? 'is-open' : ''}">
+          <div class="sdo-hero-mark"><span class="sdo-hero-pulse" aria-hidden="true"></span>СДО</div>
+          <div class="sdo-hero-copy">
+            <b>${S.sdoOpen ? 'Импорт из СДО открыт' : 'Сроки из СДО — автоматически в задания и расписание'}</b>
+            <span>${S.sdoOpen ? 'Задачи уже созданы: меняйте даты, предметы и названия — всё синхронизируется само.' : 'Загрузите файл или вставьте таблицу: предметы берутся из всего семестра, задачи создаются сами.'}</span>
+          </div>
+          <button type="button" class="btn sm sdo-hero-btn" data-a="sdo-toggle">${S.sdoOpen ? 'Скрыть импорт' : 'Импортировать из СДО'}</button>
         </div>
         <div class="tasks-toolbar">
           <div class="mode-switch" role="group" aria-label="Сортировка заданий">
@@ -3287,6 +3656,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             <span class="bar tasks-summary-bar"><i style="width:${pct}%"></i></span>
           </div>
         </div>
+        <p class="mu task-multi-hint">Ctrl / Alt + клик по карточке задания — выделить несколько и удалить или выполнить сразу.</p>
         ${S.sdoOpen ? renderSdoImportCard() : ''}
         ${S.taskForm ? `<div class="card form-card task-form-card">
           <div class="row" style="margin-bottom:4px;"><h2>${editing ? 'Редактировать задание' : 'Новое задание'}</h2><button type="button" class="ghost" data-a="task-form" aria-label="Закрыть форму">✕</button></div>
@@ -3321,6 +3691,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
             <button type="button" class="btn" data-a="add-task">${editing ? 'Сохранить изменения' : 'Сохранить задание'}</button>
           </div>
         </div>` : ''}
+        ${renderTaskBulkBar()}
         <div class="task-list">
           ${list.length ? list.map(k => renderTaskCard(k)).join('') : `<div class="card mu empty-state"><b>${activeCnt ? 'Все задания выполнены' : 'Заданий пока нет'}</b><span>${activeCnt ? 'Отличная работа — активных дедлайнов не осталось.' : 'Нажмите «+ Задание» или опишите работу в командной строке ИИ-помощника.'}</span>${activeCnt ? '' : '<button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button>'}</div>`}
         </div>
@@ -3469,15 +3840,6 @@ ${renderQuietCard()}
             : [];
         const visibleRewards = REWARDS.slice(0, 4);
         const initials = getInitials(S.userName);
-        const currentTheme = getCurrentTheme();
-        const currentAccent = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#EC2550';
-
-        const themeLabels = {
-            light: 'Светлая',
-            dark: 'Тёмная',
-            obsidian: 'Обсидиан',
-            forest: 'Изумруд'
-        };
 
         return `<h1>Профиль</h1>
  <div class="me">
@@ -3494,29 +3856,27 @@ ${renderQuietCard()}
         <div class="me-r me-home-row">
             <div class="me-home-head">
                 <span class="ico">${ic('nav')}</span>
-                <div><b>Домашний адрес</b><span class="mu">Начните вводить адрес — подскажу варианты</span></div>
+                <div><b>Домашний адрес и время до вуза</b><span class="mu">Адрес, минуты до корпуса и расчёт утра</span></div>
             </div>
             <div class="addr-box">
                 <input type="text" id="home-addr" value="${esc(S.customHome || '')}" placeholder="Например: Бескудниково, Электрозаводская, ВДНХ..." autocomplete="off" spellcheck="false">
                 <small class="field-hint">Введите район или станцию метро — покажем подходящие адреса.</small>
                 ${matches.length ? `<div class="suggest-list" id="addr-suggest">${matches.map(m => `<button type="button" class="suggest-item" data-a="pick-home" data-v="${esc(m.label)}"><span>${esc(m.label)}</span><small>${esc(m.tag)}</small></button>`).join('')}</div>` : ''}
             </div>
-            <button class="btn sm" data-a="save-home" style="width:100%;">Сохранить и применить в Навигации</button>
+            <div class="home-travel-row">
+                <label for="home-travel-mins">Время до вуза, минут</label>
+                <input type="number" id="home-travel-mins" min="1" max="300" step="1" inputmode="numeric" value="${S.homeTravelMins != null ? esc(String(S.homeTravelMins)) : ''}" placeholder="Например: 35">
+            </div>
+            <small class="field-hint">Сколько минут занимает дорога до корпуса? Это время подставится в Навигацию, расчёт подъёма и выхода.</small>
+            <button class="btn sm" data-a="save-home" style="width:100%;">Сохранить адрес и время</button>
         </div>
 
-        <div class="card" style="margin-top:14px; padding:16px; background:var(--s2); box-shadow:none;">
-            <b>Персонализация</b>
-            <div class="theme-presets">
-                ${THEMES.map(t => `<button type="button" class="theme-preset-btn ${currentTheme === t ? 'on' : ''}" data-a="set-theme" data-v="${t}">${themeLabels[t]}</button>`).join('')}
+        <div class="card me-personal-card">
+            <div class="me-personal-head">
+                <b>Персонализация</b>
+                <button type="button" class="ghost sm" data-a="tour-replay">Подсказки заново</button>
             </div>
-            <span class="mu" style="font-size:12.5px;">Цвет акцента</span>
-            <div class="swatch-grid">
-                ${ACCENT_SWATCHES.map(hex => `<button type="button" class="swatch-circle ${currentAccent.toLowerCase() === hex.toLowerCase() ? 'on' : ''}" style="background:${hex}" data-a="set-accent" data-v="${hex}" aria-label="Акцент ${hex}"></button>`).join('')}
-            </div>
-            <div class="row" style="margin-top:12px;">
-                <span class="mu" style="font-size:12.5px;">Свой оттенок акцента</span>
-                <input type="color" value="${esc(currentAccent)}" data-a="set-accent-picker" style="width:42px; height:30px; padding:2px; border-radius:8px; cursor:pointer;">
-            </div>
+            ${renderPersonalizationControls()}
         </div>
     </div>
     <div class="stack">
@@ -3680,26 +4040,77 @@ function addEv() {
 
 const byId = v => S.ev.find(x => x.id == v);
 
+function tourSeenStorageKey() {
+    return avatarKeyFor(S.userName, S.group).toLowerCase();
+}
+
+function hasSeenTour() {
+    try {
+        const map = JSON.parse(localStorage.getItem(TOUR_SEEN_KEY) || '{}');
+        return !!(map && map[tourSeenStorageKey()]);
+    } catch (_) { return false; }
+}
+
+function markTourSeen() {
+    try {
+        const map = JSON.parse(localStorage.getItem(TOUR_SEEN_KEY) || '{}') || {};
+        map[tourSeenStorageKey()] = Date.now();
+        localStorage.setItem(TOUR_SEEN_KEY, JSON.stringify(map));
+    } catch (_) { }
+}
+
+function openTour(start = 0) {
+    const overlay = $('#tour-overlay');
+    if (!overlay) return;
+    S.tourOpen = true;
+    S.tourStep = Math.max(0, Math.min(TOUR.length - 1, Number(start) || 0));
+    document.body.classList.add('modal-open');
+    overlay.hidden = false;
+    renderTourSlide(S.tourStep);
+}
+
+function closeTour(markSeen = true) {
+    S.tourOpen = false;
+    if (markSeen) markTourSeen();
+    const overlay = $('#tour-overlay');
+    if (overlay) overlay.hidden = true;
+    document.body.classList.remove('modal-open');
+}
+
+function maybeShowTour() {
+    try {
+        if (S.tourOpen) return;
+        if (!S.userName || !S.group) return;
+        const authBox = $('#auth');
+        if (!authBox || !authBox.hidden) return;
+        if (hasSeenTour()) return;
+        setTimeout(() => {
+            if (!S.tourOpen && S.userName && S.group && $('#app') && !$('#app').hidden) openTour(0);
+        }, 450);
+    } catch (_) { }
+}
+
 function renderTourSlide(i) {
-    const step = TOUR[i];
+    const step = TOUR[i] || TOUR[0];
+    const isPersonal = step.kind === 'personalize';
+    const last = i === TOUR.length - 1;
     $('#tc').innerHTML = `
-        <div class="tour-slide" key="${i}">
+        <div class="tour-slide ${isPersonal ? 'tour-personalize' : ''}" key="${i}">
             <div class="tour-content">
                 <div class="tour-top">
                     <div class="tour-dots">${TOUR.map((_, idx) => `<i class="${idx === i ? 'on' : ''}"></i>`).join('')}</div>
-                    <button class="link" data-a="tour" data-v="${TOUR.length}">Пропустить</button>
+                    <button type="button" class="link" data-a="tour" data-v="${TOUR.length}">Пропустить</button>
                 </div>
-                <div class="tour-badge">${ic(step[3])}<span>Раздел «${esc(step[4])}» · Шаг ${i + 1} из ${TOUR.length}</span></div>
-                <h1>${esc(step[0])}</h1>
-                <p class="mu" style="margin-top:8px; font-size:15px;">${esc(step[1])}</p>
+                <div class="tour-badge">${ic(step.icon)}<span>${isPersonal ? 'Персонализация' : `Раздел «${esc(step.section)}»`} · Шаг ${i + 1} из ${TOUR.length}</span></div>
+                <h1>${esc(step.title)}</h1>
+                <p class="mu tour-desc">${esc(step.text)}</p>
+                ${isPersonal ? renderPersonalizationControls() : ''}
                 <div class="tour-actions">
-                    ${i > 0 ? `<button class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
-                    <button class="btn" data-a="tour" data-v="${i + 1}">${i + 1 < TOUR.length ? 'Далее' : 'Начать работу'}</button>
+                    ${i > 0 ? `<button type="button" class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
+                    <button type="button" class="btn" data-a="tour" data-v="${last ? TOUR.length : i + 1}">${last ? 'Начать работу' : 'Далее'}</button>
                 </div>
             </div>
-            <div class="tour-illustration">
-                ${tourIllustration(i)}
-            </div>
+            ${isPersonal ? '' : `<div class="tour-illustration">${tourIllustration(i)}</div>`}
         </div>`;
 }
 
@@ -3807,6 +4218,7 @@ function auth() {
         authBox.hidden = true;
         appBox.hidden = false;
         render();
+        maybeShowTour();
         return;
     }
 
@@ -3829,6 +4241,10 @@ function enterAppWithUser(fullName, groupCode) {
     S.group = group;
     S.avatarUrl = avatarFor(name, group);
     S.showWelcomeBadge = true;
+    S.selectedTasks = [];
+    S.taskAnchorId = '';
+    S.sdoAnchorId = '';
+    S.groupSubjects = [];
     saveLocalState();
     persistSessionToServer();
     fetchProfileAvatar(name, group);
@@ -3837,6 +4253,7 @@ function enterAppWithUser(fullName, groupCode) {
     auth();
     const dateStr = formatDateIso(S.monthIdx, S.selectedDayNum);
     loadBaseSchedule(S.group);
+    loadGroupSubjects(S.group);
     loadSchedule(S.group, 'study', dateStr);
     syncAutoRouteDuration();
 }
@@ -3852,6 +4269,7 @@ function askQuestion(rawQ) {
 
 const A = {
     logout() {
+        if (S.tourOpen) closeTour(false);
         S.userName = '';
         S.group = '';
         S.avatarUrl = '';
@@ -4209,15 +4627,30 @@ const A = {
     },
     'save-home'() {
         const input = document.getElementById('home-addr');
+        const travelInput = document.getElementById('home-travel-mins');
+        if (travelInput) {
+            const raw = travelInput.value.trim();
+            if (raw) {
+                const n = Math.round(Number(raw));
+                if (!Number.isFinite(n) || n < 1 || n > 300) {
+                    toast('Время до вуза — целое число минут от 1 до 300');
+                    travelInput.focus();
+                    return;
+                }
+                S.homeTravelMins = n;
+            } else {
+                S.homeTravelMins = null;
+            }
+        }
         if (input) {
             S.customHome = input.value.trim();
             S.addrQuery = S.customHome;
             S.showSuggest = false;
-            saveLocalState();
-            persistSessionToServer();
-            toast('Домашний адрес сохранён');
-            render();
         }
+        saveLocalState();
+        persistSessionToServer();
+        toast(S.customHome || S.homeTravelMins ? 'Адрес и время до вуза сохранены' : 'Данные сохранены');
+        render();
     },
     'pick-avatar'() {
         const inp = $('#avatar-file');
@@ -4381,6 +4814,7 @@ const A = {
     },
     'del-task'(v) {
         S.tasks = S.tasks.filter(t => String(t.id) !== String(v));
+        S.selectedTasks = S.selectedTasks.filter(id => String(id) !== String(v));
         if (S.taskEditId && String(S.taskEditId) === String(v)) {
             S.taskEditId = null;
             S.taskForm = false;
@@ -4391,11 +4825,52 @@ const A = {
         render();
         toast('Задание удалено');
     },
+    'task-bulk-done'() {
+        const ids = new Set(S.selectedTasks.map(String));
+        const chosen = S.tasks.filter(k => ids.has(String(k.id)));
+        if (!chosen.length) return;
+        const now = Date.now();
+        chosen.forEach(k => { k.done = true; k.doneAt = now; });
+        S.selectedTasks = [];
+        S.taskAnchorId = '';
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast(`Выполнено заданий: ${chosen.length}`);
+    },
+    'task-bulk-del'() {
+        const ids = new Set(S.selectedTasks.map(String));
+        const before = S.tasks.length;
+        S.tasks = S.tasks.filter(k => !ids.has(String(k.id)));
+        const removed = before - S.tasks.length;
+        if (S.taskEditId && ids.has(String(S.taskEditId))) {
+            S.taskEditId = null;
+            S.taskForm = false;
+        }
+        if (S.aiResult && S.aiResult.kind === 'task' && ids.has(String(S.aiResult.id))) S.aiResult = null;
+        S.selectedTasks = [];
+        S.taskAnchorId = '';
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast(removed ? `Удалено заданий: ${removed}` : 'Ничего не удалено');
+    },
+    'task-bulk-clear'() {
+        S.selectedTasks = [];
+        S.taskAnchorId = '';
+        render();
+    },
     'sdo-toggle'() {
         S.sdoOpen = !S.sdoOpen;
         S.sdoError = '';
+        if (S.sdoOpen) loadGroupSubjects(S.group);
         render();
         if (S.sdoOpen) setTimeout(() => document.getElementById('sdo-file')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 30);
+    },
+    'sdo-close'() {
+        S.sdoOpen = false;
+        S.sdoError = '';
+        render();
     },
     'sdo-parse-text'() {
         return sdoParseTextRequest();
@@ -4406,54 +4881,29 @@ const A = {
         S.sdoText = '';
         S.sdoError = '';
         S.sdoLoading = false;
+        S.sdoAnchorId = '';
         render();
+        toast('Поле и предпросмотр очищены — созданные задачи остались в списке');
     },
-    'sdo-add'() {
+    'sdo-clear-selection'() {
+        S.sdoAnchorId = '';
+        sdoSetAllChecked(false);
+    },
+    'sdo-del-row'(v) {
+        const row = S.sdoRows.find(r => String(r.id) === String(v));
+        if (!row) return;
+        sdoDeleteRows([row]);
+        toast('Срок и задача удалены');
+    },
+    'sdo-del-selected'() {
         const chosen = S.sdoRows.filter(r => r.checked);
-        const errEl = document.getElementById('sdo-err-bottom');
         if (!chosen.length) {
+            const errEl = document.getElementById('sdo-err-bottom');
             if (errEl) errEl.textContent = 'Отметьте хотя бы один срок.';
             return;
         }
-        const noDate = chosen.find(r => !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date || '')));
-        if (noDate) {
-            if (errEl) errEl.textContent = 'Укажите дату у всех выбранных сроков.';
-            const rowEl = document.querySelector(`.sdo-row[data-sdo-id="${noDate.id}"]`);
-            const dateEl = rowEl?.querySelector('[data-sdo-date]');
-            if (dateEl) { dateEl.classList.add('sdo-missing'); dateEl.focus(); }
-            return;
-        }
-        const noTitle = chosen.find(r => !String(r.title || '').trim());
-        if (noTitle) {
-            if (errEl) errEl.textContent = 'Укажите название у всех выбранных работ.';
-            const rowEl = document.querySelector(`.sdo-row[data-sdo-id="${noTitle.id}"]`);
-            const titleEl = rowEl?.querySelector('[data-sdo-title]');
-            if (titleEl) { titleEl.classList.add('sdo-missing'); titleEl.focus(); }
-            return;
-        }
-        let added = 0;
-        let skipped = 0;
-        const baseId = Date.now();
-        chosen.forEach((r, idx) => {
-            const subject = String(r.subject || '').trim() || 'Без предмета';
-            const title = String(r.title || '').trim().slice(0, 120);
-            const dup = S.tasks.some(t => String(t.t || '').trim().toLowerCase() === title.toLowerCase() && t.dlIso === r.date && String(t.c || '') === subject);
-            if (dup) { skipped += 1; return; }
-            S.tasks.push({ id: baseId + idx + 1, t: title, c: subject, d: 3, dlIso: r.date, dlTime: '23:59', n: 0, lastFeedback: '', done: false, doneAt: 0, src: 'sdo' });
-            added += 1;
-        });
-        S.sdoRows = [];
-        S.sdoOpen = false;
-        S.sdoError = '';
-        S.sdoFileName = '';
-        S.sdoText = '';
-        if (added) {
-            saveLocalState();
-            persistSessionToServer();
-        }
-        render();
-        if (added) toast(`Добавлено сроков: ${added}${skipped ? `, уже были в заданиях: ${skipped}` : ''}`);
-        else toast(`Все выбранные сроки уже есть в заданиях${skipped ? ` (${skipped})` : ''}`);
+        const n = sdoDeleteRows(chosen);
+        toast(`Удалено сроков и задач: ${n}`);
     },
     'show-all-rewards'() {
         renderAllRewardsModal();
@@ -4529,18 +4979,94 @@ const A = {
     'set-theme'(v) {
         if (!THEMES.includes(v)) return;
         applyTheme(v);
-        if (S.tab === 'me') render();
-        toast(`Тема: ${v}`);
+        refreshPersonalizationUi();
+        toast(`Тема: ${THEME_LABELS[v] || v}`);
     },
     'set-accent'(v) {
         if (!v) return;
         applyAccent(v);
-        if (S.tab === 'me') render();
+        refreshPersonalizationUi();
         toast('Цвет акцента обновлён');
+    },
+    'set-ambient'(v) {
+        applyAmbientMode(v);
+        refreshPersonalizationUi();
+        toast(v === 'calm' ? 'Фон: спокойный' : 'Фон: живой');
+    },
+    'set-density'(v) {
+        applyDensityMode(v);
+        refreshPersonalizationUi();
+        toast(v === 'compact' ? 'Вид: компактный' : 'Вид: комфортный');
+    },
+    tour(v) {
+        const n = Number(v);
+        if (!Number.isFinite(n) || n >= TOUR.length) {
+            closeTour(true);
+            toast('Подсказки завершены — всё можно изменить в профиле');
+            return;
+        }
+        openTour(Math.max(0, n));
+    },
+    'tour-replay'() {
+        closeTour(false);
+        openTour(0);
     }
 };
 
+function handleMultiSelectClick(el, e) {
+    e.preventDefault();
+    if (el.classList.contains('sdo-row')) {
+        const row = S.sdoRows.find(x => String(x.id) === el.dataset.sdoId);
+        if (!row) return;
+        const idx = S.sdoRows.findIndex(x => String(x.id) === String(row.id));
+        if (e.shiftKey && S.sdoAnchorId) {
+            const aIdx = S.sdoRows.findIndex(x => String(x.id) === String(S.sdoAnchorId));
+            if (aIdx >= 0) {
+                const lo = Math.min(aIdx, idx);
+                const hi = Math.max(aIdx, idx);
+                for (let i = lo; i <= hi; i++) S.sdoRows[i].checked = true;
+            }
+        } else {
+            row.checked = !row.checked;
+        }
+        S.sdoAnchorId = row.id;
+        const rowEl = document.querySelector(`.sdo-row[data-sdo-id="${row.id}"]`);
+        if (rowEl) {
+            const cb = rowEl.querySelector('[data-sdo-check]');
+            if (cb) cb.checked = !!row.checked;
+        }
+        syncSdoPreviewMeta();
+        return;
+    }
+    if (el.classList.contains('task')) {
+        const id = String(el.dataset.taskId || '');
+        if (!id) return;
+        if (e.shiftKey && S.taskAnchorId) {
+            const ids = Array.from(document.querySelectorAll('.card.task[data-task-id]')).map(c => String(c.dataset.taskId));
+            const a = ids.indexOf(String(S.taskAnchorId));
+            const b = ids.indexOf(id);
+            if (a >= 0 && b >= 0) {
+                const lo = Math.min(a, b);
+                const hi = Math.max(a, b);
+                for (let i = lo; i <= hi; i++) {
+                    if (!S.selectedTasks.some(x => String(x) === ids[i])) S.selectedTasks.push(ids[i]);
+                }
+            }
+        } else {
+            const existing = S.selectedTasks.some(x => String(x) === id);
+            if (existing) S.selectedTasks = S.selectedTasks.filter(x => String(x) !== id);
+            else S.selectedTasks.push(id);
+        }
+        S.taskAnchorId = id;
+        render();
+    }
+}
+
 document.addEventListener('click', e => {
+    if (e.target.id === 'tour-overlay') {
+        closeTour(true);
+        return;
+    }
     if (e.target.id === 'daycard-overlay') {
         closeDayCard();
         return;
@@ -4564,6 +5090,16 @@ document.addEventListener('click', e => {
             return;
         }
     }
+    const selEl = e.target.closest('.card.task, .sdo-row');
+    if (selEl && (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
+        const isControl = e.target.closest('button, select, textarea, a, label, [data-sdo-check]');
+        const isTextInput = e.target.closest('input');
+        if (!isControl && (!isTextInput || e.altKey)) {
+            e.preventDefault();
+            handleMultiSelectClick(selEl, e);
+            return;
+        }
+    }
     const b = e.target.closest('[data-a]');
     if (!b || b.tagName === 'SELECT' || b.type === 'checkbox') {
         if (!e.target.closest('.addr-box')) {
@@ -4583,6 +5119,14 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('input', e => {
+    if (e.target.id === 'home-travel-mins') {
+        const raw = e.target.value.trim();
+        const n = Math.round(Number(raw));
+        S.homeTravelMins = raw && Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(300, n)) : null;
+        saveLocalState();
+        schedulePersistSession();
+        return;
+    }
     if (e.target.dataset?.a === 'set-accent-picker') {
         applyAccent(e.target.value);
         try { localStorage.setItem('campustime_accent_v2', e.target.value); } catch (_) { }
@@ -4675,6 +5219,10 @@ document.addEventListener('change', e => {
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+        if (S.tourOpen) {
+            closeTour(true);
+            return;
+        }
         if (S.aiHelpOpen) {
             S.aiHelpOpen = false;
             render();
@@ -5041,9 +5589,21 @@ document.addEventListener('input', e => {
     if (t.matches && t.matches('[data-sdo-title]')) {
         row.title = t.value;
         t.classList.toggle('sdo-missing', !t.value.trim());
+        const res = sdoSyncRowTask(row);
+        if (res.created || res.updated) {
+            saveLocalState();
+            schedulePersistSession();
+            syncSdoPreviewMeta();
+        }
     } else if (t.matches && t.matches('[data-sdo-date]')) {
         row.date = t.value;
         t.classList.toggle('sdo-missing', !t.value);
+        const res = sdoSyncRowTask(row);
+        if (res.created || res.updated) {
+            saveLocalState();
+            schedulePersistSession();
+            syncSdoPreviewMeta();
+        }
     }
 });
 
@@ -5060,8 +5620,16 @@ document.addEventListener('change', e => {
         const val = t.value;
         if (!val) return;
         const subj = val === '__none__' ? '' : val;
-        S.sdoRows.forEach(r => { r.subject = subj; });
+        const selectedRows = S.sdoRows.filter(r => r.checked);
+        const targets = selectedRows.length ? selectedRows : S.sdoRows;
+        const targetIds = new Set(targets.map(r => String(r.id)));
+        targets.forEach(r => {
+            r.subject = subj;
+            const task = sdoTaskForRow(r);
+            if (task) task.c = subj || 'Без предмета';
+        });
         document.querySelectorAll('.sdo-row').forEach(rowEl => {
+            if (!targetIds.has(String(rowEl.dataset.sdoId))) return;
             const r = S.sdoRows.find(x => String(x.id) === rowEl.dataset.sdoId);
             const sel = rowEl.querySelector('[data-sdo-subject]');
             if (!r || !sel) return;
@@ -5073,31 +5641,47 @@ document.addEventListener('change', e => {
             }
             sel.value = subj;
         });
+        saveLocalState();
+        persistSessionToServer();
+        syncSdoPreviewMeta();
         t.value = '';
         return;
     }
     if (t.id === 'sdo-check-all') {
         S.sdoRows.forEach(r => { r.checked = t.checked; });
         document.querySelectorAll('.sdo-row [data-sdo-check]').forEach(cb => { cb.checked = t.checked; });
+        S.sdoAnchorId = '';
         syncSdoPreviewMeta();
         return;
     }
     if (t.matches && t.matches('[data-sdo-check]')) {
         const rowEl = t.closest('.sdo-row');
         const row = rowEl && S.sdoRows.find(x => String(x.id) === rowEl.dataset.sdoId);
-        if (row) { row.checked = t.checked; syncSdoPreviewMeta(); }
+        if (row) { row.checked = t.checked; S.sdoAnchorId = row.id; syncSdoPreviewMeta(); }
         return;
     }
     if (t.matches && t.matches('[data-sdo-subject]')) {
         const rowEl = t.closest('.sdo-row');
         const row = rowEl && S.sdoRows.find(x => String(x.id) === rowEl.dataset.sdoId);
-        if (row) row.subject = t.value;
+        if (row) {
+            sdoApplyRowSubject(row, t.value);
+            syncSdoPreviewMeta();
+        }
         return;
     }
     if (t.matches && t.matches('[data-sdo-date]')) {
         const rowEl = t.closest('.sdo-row');
         const row = rowEl && S.sdoRows.find(x => String(x.id) === rowEl.dataset.sdoId);
-        if (row) { row.date = t.value; t.classList.toggle('sdo-missing', !t.value); }
+        if (row) {
+            row.date = t.value;
+            t.classList.toggle('sdo-missing', !t.value);
+            const res = sdoSyncRowTask(row);
+            if (res.created || res.updated) {
+                saveLocalState();
+                schedulePersistSession();
+                syncSdoPreviewMeta();
+            }
+        }
     }
 });
 
@@ -5111,6 +5695,8 @@ document.addEventListener('change', e => {
     } catch (_) {
         applyTheme('dark');
     }
+    applyAmbientMode(getAmbientMode());
+    applyDensityMode(getDensityMode());
 
     loadLocalState();
 
@@ -5143,6 +5729,7 @@ document.addEventListener('change', e => {
     auth();
     if (S.userName && S.group) {
         loadBaseSchedule(S.group);
+        loadGroupSubjects(S.group);
         loadSchedule(S.group, 'study', TODAY_ISO);
         fetchProfileAvatar(S.userName, S.group);
         loadAnnouncements(S.group);

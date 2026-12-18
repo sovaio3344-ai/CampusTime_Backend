@@ -373,6 +373,20 @@ def get_groups():
     return jsonify({"groups": filtered[:40], "total": len(groups)})
 
 
+@app.route("/api/subjects")
+def get_group_subjects():
+    group = request.args.get("group", "").strip().replace(" ", "").upper()
+    if not group:
+        return jsonify({"ok": False, "subjects": [], "error": "Group is required"}), 400
+    try:
+        raw = _get_group_schedule(group, False)
+        subjects = _extract_subject_titles_from_schedule(raw)
+        return jsonify({"ok": True, "group": group, "subjects": subjects})
+    except Exception as e:
+        print(f"!!! ОШИБКА API предметов [{group}]: {e}")
+        return jsonify({"ok": False, "group": group, "subjects": []})
+
+
 @app.route("/api/students")
 def get_students():
     group = request.args.get("group", "").strip()
@@ -596,6 +610,17 @@ def _extract_teachers_from_schedule(raw_schedule):
     return [
         {"full": k, "short": v} for k, v in sorted(teachers.items(), key=lambda x: x[1])
     ]
+
+
+def _extract_subject_titles_from_schedule(raw_schedule):
+    titles = {}
+    for day_list in raw_schedule.get("grid", []) or []:
+        for slot in day_list or []:
+            for subj in slot or []:
+                title = str(subj.get("title") or "").strip()
+                if title:
+                    titles[title.casefold()] = title
+    return sorted(titles.values(), key=lambda item: item.casefold())
 
 
 def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
