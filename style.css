@@ -9318,7 +9318,7 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     }
 }
 
-/* ---------- Brandbook logo: head dot quickly redraws the ring, then the mark rests ---------- */
+/* ---------- Brandbook logo: static fallback + JS-driven redraw of the ring ---------- */
 .mp-logo {
     color: #F4F6FF;
     overflow: visible;
@@ -9329,77 +9329,287 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
 }
 
 .mp-logo .mp-ring-static {
+    display: inline;
+}
+
+.mp-logo .mp-ring-live {
     display: none;
 }
 
-.mp-logo .mp-ring-live .mp-v,
-.mp-logo .mp-ring-live .mp-vo {
-    opacity: 0;
-    animation: mpTick 64s linear infinite;
+.mp-logo.is-live .mp-ring-static {
+    display: none;
 }
 
-/* new pattern: active during its 8s redraw window */
-.mp-logo .mp-ring-live .mp-v:nth-child(1) { animation-delay: -64s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(2) { animation-delay: -56s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(3) { animation-delay: -48s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(4) { animation-delay: -40s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(5) { animation-delay: -32s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(6) { animation-delay: -24s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(7) { animation-delay: -16s; }
-.mp-logo .mp-ring-live .mp-v:nth-child(8) { animation-delay: -8s; }
+.mp-logo.is-live .mp-ring-live {
+    display: inline;
+}
 
-/* old pattern: stays one window longer and is erased ahead of the dot */
-.mp-logo .mp-ring-live .mp-vo:nth-child(1) { animation-delay: -56s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(2) { animation-delay: -48s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(3) { animation-delay: -40s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(4) { animation-delay: -32s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(5) { animation-delay: -24s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(6) { animation-delay: -16s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(7) { animation-delay: -8s; }
-.mp-logo .mp-ring-live .mp-vo:nth-child(8) { animation-delay: 0s; }
-
-.mp-logo .mp-sweep {
-    animation: mpSweep 8s cubic-bezier(.45, 0, .25, 1) infinite;
+.mp-logo .mp-v,
+.mp-logo .mp-vo {
+    opacity: 0;
 }
 
 .mp-logo .mp-head {
     transform-box: view-box;
     transform-origin: 38.3px 38.3px;
-    animation: mpOrbit 8s cubic-bezier(.45, 0, .25, 1) infinite;
-}
-
-@keyframes mpSweep {
-    0% { stroke-dashoffset: 100; }
-    20%, 100% { stroke-dashoffset: 0; }
-}
-
-@keyframes mpOrbit {
-    0% { transform: rotate(0deg); }
-    20%, 100% { transform: rotate(360deg); }
-}
-
-@keyframes mpTick {
-    0%, 12.49% { opacity: 1; }
-    12.5%, 100% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .mp-logo .mp-ring-live {
-        display: none;
+    .mp-logo .mp-ring-live,
+    .mp-logo.is-live .mp-ring-live {
+        display: none !important;
     }
 
-    .mp-logo .mp-ring-static {
-        display: block;
+    .mp-logo .mp-ring-static,
+    .mp-logo.is-live .mp-ring-static {
+        display: inline !important;
     }
 
-    .mp-logo .mp-sweep,
     .mp-logo .mp-v,
-    .mp-logo .mp-vo,
-    .mp-logo .mp-head {
-        animation: none !important;
+    .mp-logo .mp-vo {
+        opacity: 0 !important;
     }
 
     .mp-logo .mp-head {
         transform: none !important;
+    }
+}
+
+/* ---------- Auth: simple logo + group + name ---------- */
+.auth-card-head.auth-card-head-center {
+    justify-content: center;
+    margin-bottom: 14px;
+}
+
+.auth-card-head-center .auth-card-logo .mp-logo {
+    height: 38px;
+    max-width: 180px;
+}
+
+/* ---------- СДО: импорт сроков ---------- */
+.sdo-card {
+    margin: 0 0 12px;
+}
+
+.sdo-lead {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    max-width: 760px;
+}
+
+.sdo-inputs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.sdo-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.sdo-field-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--tx);
+}
+
+.sdo-file {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 10px;
+    border: 1px dashed var(--ln-strong);
+    border-radius: 12px;
+    background: var(--s2);
+    color: var(--mu);
+    font-size: 12.5px;
+}
+
+.sdo-file::file-selector-button {
+    margin-right: 10px;
+    padding: 7px 12px;
+    border: 1px solid var(--ln);
+    border-radius: 9px;
+    background: var(--sf);
+    color: var(--tx);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.sdo-file::file-selector-button:hover {
+    border-color: var(--acc);
+    background: var(--s2);
+}
+
+.sdo-field textarea {
+    width: 100%;
+    min-height: 74px;
+    resize: vertical;
+}
+
+.sdo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.sdo-status {
+    font-size: 12.5px;
+    margin-left: 2px;
+}
+
+#sdo-err:not(:empty) {
+    margin-top: 8px;
+}
+
+.sdo-preview {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ln);
+}
+
+.sdo-preview-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.sdo-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--tx);
+    cursor: pointer;
+}
+
+.sdo-check input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--acc);
+    cursor: pointer;
+}
+
+.sdo-bulk {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+}
+
+.sdo-bulk-select {
+    width: auto;
+    min-width: 180px;
+    max-width: 260px;
+    padding: 7px 30px 7px 10px;
+    font-size: 12.5px;
+}
+
+.sdo-preview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 380px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.sdo-row {
+    display: grid;
+    grid-template-columns: 24px 142px minmax(160px, 1fr) minmax(150px, 220px);
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--ln);
+    border-radius: 12px;
+    background: var(--s2);
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.sdo-row.off {
+    opacity: 0.45;
+}
+
+.sdo-row .sdo-date {
+    width: 100%;
+    min-width: 0;
+    padding: 8px;
+    font-size: 12.5px;
+}
+
+.sdo-row .sdo-title {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    font-size: 13px;
+}
+
+.sdo-row .sdo-subject {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 26px 8px 9px;
+    font-size: 12.5px;
+}
+
+.sdo-row .sdo-missing {
+    border-color: var(--rd);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--rd) 18%, transparent);
+}
+
+.sdo-add-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+#sdo-err-bottom:not(:empty) {
+    margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+    .sdo-inputs {
+        grid-template-columns: 1fr;
+    }
+
+    .sdo-preview-head {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .sdo-row {
+        grid-template-columns: 22px minmax(0, 1fr);
+    }
+
+    .sdo-row .sdo-date,
+    .sdo-row .sdo-title,
+    .sdo-row .sdo-subject {
+        grid-column: 2;
+    }
+
+    .sdo-row .sdo-date {
+        max-width: 160px;
+    }
+
+    .sdo-bulk {
+        width: 100%;
+    }
+
+    .sdo-bulk-select {
+        flex: 1;
+        max-width: none;
     }
 }

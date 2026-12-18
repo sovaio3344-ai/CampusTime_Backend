@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
+import csv
 import html as html_lib
+import io
 import json
 import os
 import re
@@ -7,8 +9,11 @@ import sqlite3
 import threading
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 
@@ -881,7 +886,7 @@ def _fetch_uni_events(force=False):
     try:
         req = urllib.request.Request(
             "https://mospolytech.ru/events/",
-            headers={"User-Agent": "Mozilla/5.0 (compatible; CampusTime/1.0)"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MoscowPolytechPortal/1.0)"},
         )
         with urllib.request.urlopen(req, timeout=12) as resp:
             page = resp.read().decode("utf-8", "replace")
@@ -1154,7 +1159,7 @@ def _ensure_room_scan(date_iso, user_group, force):
 @app.route("/api/rooms/free")
 def free_rooms():
     campus = (request.args.get("campus") or "bs").strip().lower()
-    if campus not in ("bs", "pk", "av", "pr", "mk"):
+    if campus not in ("bs", "pk", "av", "pr"):
         campus = "bs"
     now_msk = _moscow_now()
     date_iso = (request.args.get("date") or "").strip()
@@ -1320,6 +1325,545 @@ def get_schedule():
                 teacher_filter=teacher_query if mode == "teacher" else "",
             )
         )
+
+
+_SDO_MONTHS_RU = [
+    ("январ", 1), ("феврал", 2), ("март", 3), ("апрел", 4), ("май", 5), ("мая", 5),
+    ("июн", 6), ("июл", 7), ("август", 8), ("сентябр", 9), ("октябр", 10),
+    ("ноябр", 11), ("декабр", 12),
+]
+_SDO_MONTH_RE = re.compile(
+    r"\b(январ[ья]|феврал[ья]|март[а]?|апрел[ья]|ма[йя]|июн[ья]|июл[ья]|август[а]?|"
+    r"сентябр[ья]|октябр[ья]|ноябр[ья]|декабр[ья])\b", re.I
+)
+_SDO_HEADER_RE = re.compile(
+    r"^(дата|№(\s*п/?п)?|номер|тема|название|наименование|работа|дисциплина|предмет|"
+    r"группа|преподаватель|форма\s+контроля|срок|сроки|литература|примечание|"
+    r"комментарий|студент|фио|аудитория|время|тип|вид|оценка|баллы?)\b", re.I
+)
+_SDO_HEADING_RE = re.compile(
+    r"^(сроки?\s+(защиты|сдачи)(\s+работ)?|график\s+(защиты|сдачи)|"
+    r"название\s+работы|тема\s+работы|форма\s+контроля|лабораторные?\s+работ[аы])\s*[:.]?$",
+    re.I,
+)
+_SDO_TITLE_WORDS = re.compile(
+    r"лаб|лр\s*\d|\bлр\b|лаборатор|практич|контрольн|курсов|проект|защит|сдать|сдач|"
+    r"word|excel|powerpoint|access|office|офис|реферат|эссе|презентац|задани|работа|"
+    r"тема|вариант|доклад|отч[её]т|коллоквиум|тест|зач[её]т|экзамен|рисун|чертеж|"
+    r"расч[её]т|глава|раздел|ввод|форматир|таблиц|диаграмм|текст|документ",
+    re.I,
+)
+_SDO_STRONG_RE = re.compile(
+    r"лаб|лр\s*\d|\bлр\b|лаборатор|практич|контрольн|курсов|проект|реферат|эссе|"
+    r"word|excel|powerpoint|access|презентац|доклад|коллоквиум",
+    re.I,
+)
+
+
+def _sdo_clean(value):
+    s = html_lib.unescape(str(value or ""))
+    s = s.replace("\xa0", " ").replace("\u200b", " ").replace("\ufeff", "")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _sdo_excel_date(num):
+    try:
+        n = float(num)
+    except (TypeError, ValueError):
+        return ""
+    if not (30000 <= n <= 70000):
+        return ""
+    try:
+        return (date(1899, 12, 30) + timedelta(days=int(n))).isoformat()
+    except Exception:
+        return ""
+
+
+def _sdo_date_from_match(day, month, year):
+    try:
+        d, m, y = int(day), int(month), int(year)
+        if y < 100:
+            y += 2000
+        if 1 <= d <= 31 and 1 <= m <= 12 and 2000 <= y <= 2100:
+            return date(y, m, d).isoformat()
+    except Exception:
+        pass
+    return ""
+
+
+def _sdo_split_date(text):
+    s = _sdo_clean(text)
+    if not s:
+        return "", ""
+    if re.fullmatch(r"\d{5}(?:[.,]\d+)?", s):
+        iso = _sdo_excel_date(s.replace(",", "."))
+        return (iso, "") if iso else ("", s)
+    m = re.search(r"\b(20\d{2})[-./](\d{1,2})[-./](\d{1,2})\b", s)
+    if m:
+        iso = _sdo_date_from_match(m.group(3), m.group(2), m.group(1))
+        if iso:
+            rest = (s[:m.start()] + " " + s[m.end():]).strip(" \t-–—:;|,")
+            return iso, _sdo_clean(rest)
+    m = re.search(r"\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b", s)
+    if m:
+        d1, d2, y = m.group(1), m.group(2), m.group(3)
+        iso = _sdo_date_from_match(d1, d2, y)
+        if not iso:
+            iso = _sdo_date_from_match(d2, d1, y)
+        if iso:
+            rest = (s[:m.start()] + " " + s[m.end():]).strip(" \t-–—:;|,")
+            return iso, _sdo_clean(rest)
+    m = _SDO_MONTH_RE.search(s)
+    if m:
+        dm = re.search(r"(\d{1,2})\s*$", s[:m.start()])
+        ym = re.search(r"(20\d{2})", s[m.end():])
+        if dm:
+            word = m.group(1).lower()
+            month = 1
+            for stem, num in _SDO_MONTHS_RU:
+                if word.startswith(stem):
+                    month = num
+                    break
+            year = ym.group(1) if ym else str(datetime.now().year)
+            iso = _sdo_date_from_match(dm.group(1), month, year)
+            if iso:
+                end = m.end() + (ym.end() if ym else 0)
+                rest = (s[:dm.start()] + " " + s[end:]).strip(" \t-–—:;|,г.")
+                return iso, _sdo_clean(rest)
+    return "", s
+
+
+def _sdo_norm_date(value):
+    iso, _ = _sdo_split_date(value)
+    return iso
+
+
+def _sdo_title_score(text):
+    c = _sdo_clean(text)
+    if not c:
+        return -999
+    low = c.lower()
+    if _SDO_HEADER_RE.match(low) and len(c) < 45:
+        return -50
+    if _SDO_HEADING_RE.match(low):
+        return -50
+    if re.fullmatch(r"\d{3}[-–/]\d{3}", low):
+        return -30
+    score = min(len(c), 120) * 0.2
+    if re.search(r"лаб|\bлр\s*\d|\bлр\b|лаборатор|word|excel|powerpoint|access", c, re.I):
+        score += 8
+    if _SDO_TITLE_WORDS.search(c):
+        score += 12
+    elif re.search(r"[A-Za-zА-Яа-яЁё]{3,}", c):
+        score += 2
+    if re.search(r"[.!?«»\"()]", c):
+        score += 1
+    if len(c) < 4:
+        score -= 5
+    return score
+
+
+def _sdo_row_from_cells(cells):
+    cleaned = [_sdo_clean(c) for c in (cells or [])]
+    cleaned = [c for c in cleaned if c]
+    if not cleaned:
+        return None
+    if len(cleaned) == 1 and _SDO_HEADING_RE.match(cleaned[0].lower()):
+        return None
+    date_iso = ""
+    candidates = []
+    for c in cleaned:
+        iso, rest = _sdo_split_date(c)
+        if iso:
+            if not date_iso:
+                date_iso = iso
+            if rest and not _SDO_HEADER_RE.match(rest.lower()):
+                candidates.append(rest)
+            continue
+        if re.fullmatch(r"[\d\s.,;:/\-–—()]+", c):
+            continue
+        if re.fullmatch(r"\(?\s*без\s+(защиты|проверки|сдачи)\s*\)?", c, re.I):
+            continue
+        candidates.append(c)
+    if not candidates:
+        return None
+    title = max(candidates, key=_sdo_title_score)
+    title = re.sub(r"\(?\s*без\s+защиты\s*\)?", " ", title, flags=re.I)
+    title = _sdo_clean(title).strip(" \t|;:-–—")
+    if not title or _sdo_title_score(title) < 3:
+        return None
+    if not date_iso and not _SDO_STRONG_RE.search(title):
+        return None
+    if len(title) > 180:
+        title = title[:177].rstrip() + "…"
+    return {"date": date_iso, "title": title}
+
+
+def _sdo_parse_cells_rows(rows):
+    out = []
+    seen = set()
+    for cells in rows or []:
+        row = _sdo_row_from_cells(cells)
+        if not row:
+            continue
+        key = (row["date"], row["title"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+        if len(out) >= 400:
+            break
+    return out
+
+
+def _sdo_line_to_cells(line):
+    s = _sdo_clean(line)
+    if not s:
+        return []
+    if "\t" in s:
+        return s.split("\t")
+    if ";" in s:
+        return s.split(";")
+    parts = re.split(r"\s{2,}", s)
+    if len(parts) > 1:
+        return parts
+    return [s]
+
+
+def _sdo_parse_text(text):
+    lines = [_sdo_clean(x) for x in str(text or "").replace("\r", "\n").split("\n")]
+    lines = [x for x in lines if x]
+    rows = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        iso, rest = _sdo_split_date(line)
+        if iso and not rest and i + 1 < len(lines):
+            nxt = lines[i + 1]
+            iso2, _ = _sdo_split_date(nxt)
+            if not iso2 and len(nxt) > 2 and not _SDO_HEADER_RE.match(nxt.lower()) and not _SDO_HEADING_RE.match(nxt.lower()):
+                rows.append([line + " " + nxt])
+                i += 2
+                continue
+        cells = _sdo_line_to_cells(line)
+        rows.append(cells if len(cells) > 1 else [line])
+        i += 1
+    return _sdo_parse_cells_rows(rows)
+
+
+class _SdoHtmlParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.lines = []
+        self._row = None
+        self._cell = None
+        self._line_buf = []
+        self._skip = 0
+        self._table_depth = 0
+
+    def _flush_line(self):
+        text = _sdo_clean("".join(self._line_buf))
+        self._line_buf = []
+        if text and not self._skip:
+            self.lines.append(text)
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in ("script", "style", "noscript"):
+            self._skip += 1
+            return
+        if self._skip:
+            return
+        if tag == "table":
+            self._table_depth += 1
+        elif tag == "tr":
+            self._flush_line()
+            self._row = []
+        elif tag in ("td", "th"):
+            if self._row is None:
+                self._row = []
+            self._cell = []
+        elif tag == "br":
+            if self._cell is not None:
+                self._cell.append(" ")
+            else:
+                self._flush_line()
+        elif tag in ("p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6"):
+            self._flush_line()
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in ("script", "style", "noscript"):
+            if self._skip:
+                self._skip -= 1
+            return
+        if self._skip:
+            return
+        if tag in ("td", "th") and self._cell is not None:
+            if self._row is not None:
+                self._row.append(_sdo_clean(" ".join(self._cell)))
+            self._cell = None
+        elif tag == "tr":
+            if self._row is not None:
+                self.rows.append(self._row)
+            self._row = None
+        elif tag == "table":
+            self._table_depth = max(0, self._table_depth - 1)
+            self._flush_line()
+        elif tag in ("p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6"):
+            self._flush_line()
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._cell is not None:
+            self._cell.append(data)
+        else:
+            self._line_buf.append(data)
+
+
+def _sdo_parse_html(data):
+    parser = _SdoHtmlParser()
+    try:
+        parser.feed(data)
+        parser.close()
+    except Exception:
+        pass
+    rows = _sdo_parse_cells_rows(parser.rows)
+    if rows:
+        return rows
+    return _sdo_parse_text("\n".join(parser.lines))
+
+
+def _sdo_parse_docx(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        xml = z.read("word/document.xml")
+    root = ET.fromstring(xml)
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    body = root.find(f"{w}body")
+    if body is None:
+        return []
+    rows, lines = [], []
+
+    def para_text(p):
+        return _sdo_clean("".join(t.text or "" for t in p.iter(f"{w}t")))
+
+    for child in list(body):
+        tag = child.tag.split("}")[-1]
+        if tag == "p":
+            txt = para_text(child)
+            if txt:
+                lines.append(txt)
+        elif tag == "tbl":
+            for tr in child.findall(f"./{w}tr"):
+                cells = []
+                for tc in tr.findall(f"./{w}tc"):
+                    parts = [para_text(p) for p in tc.findall(f".//{w}p")]
+                    cells.append(_sdo_clean(" ".join(p for p in parts if p)))
+                rows.append(cells)
+    out = _sdo_parse_cells_rows(rows)
+    if out:
+        return out
+    return _sdo_parse_text("\n".join(lines))
+
+
+def _sdo_parse_xlsx(data):
+    out = []
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = z.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            root = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            for si in root.iter():
+                if si.tag.split("}")[-1] == "si":
+                    shared.append(_sdo_clean("".join(t.text or "" for t in si.iter() if t.tag.split("}")[-1] == "t")))
+        sheets = sorted(n for n in names if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
+        for sheet in sheets:
+            root = ET.fromstring(z.read(sheet))
+            rows = []
+            for row in root.iter():
+                if row.tag.split("}")[-1] != "row":
+                    continue
+                cells = []
+                for c in list(row):
+                    if c.tag.split("}")[-1] != "c":
+                        continue
+                    ctype = (c.get("t") or "").lower()
+                    val = ""
+                    v_el = None
+                    inline = []
+                    for ch in c:
+                        ctag = ch.tag.split("}")[-1]
+                        if ctag == "v":
+                            v_el = ch
+                        elif ctag == "is":
+                            inline = [t.text or "" for t in ch.iter() if t.tag.split("}")[-1] == "t"]
+                    if ctype == "inlinestr":
+                        val = "".join(inline)
+                    elif v_el is not None and v_el.text is not None:
+                        raw = v_el.text
+                        if ctype == "s":
+                            try:
+                                val = shared[int(raw)]
+                            except Exception:
+                                val = raw
+                        else:
+                            val = raw
+                    cells.append(_sdo_clean(val))
+                if any(cells):
+                    rows.append(cells)
+            out.extend(_sdo_parse_cells_rows(rows))
+            if len(out) >= 400:
+                break
+    seen, uniq = set(), []
+    for r in out:
+        key = (r["date"], r["title"].lower())
+        if key not in seen:
+            seen.add(key)
+            uniq.append(r)
+    return uniq
+
+
+def _sdo_parse_json_obj(data):
+    parsed = json.loads(data.decode("utf-8-sig"))
+    out = []
+
+    def get_key(d, keys):
+        lower = {str(k).lower(): v for k, v in d.items()}
+        for k in keys:
+            if k in lower and lower[k] not in (None, ""):
+                return lower[k]
+        return None
+
+    def walk(obj):
+        if len(out) >= 400:
+            return
+        if isinstance(obj, list):
+            for item in obj:
+                walk(item)
+            return
+        if isinstance(obj, dict):
+            date_v = get_key(obj, ["date", "deadline", "due", "due_date", "duedate", "dl", "dliso", "date_iso",
+                                   "срок", "дата", "дата сдачи", "срок сдачи", "сдача", "end", "until", "when"])
+            title_v = get_key(obj, ["title", "name", "label", "task", "text", "work", "тема", "название",
+                                    "работа", "задание", "лабораторная", "lab", "item", "desc", "description", "summary"])
+            subj_v = get_key(obj, ["subject", "предмет", "discipline", "дисциплина", "course", "курс"])
+            if date_v is not None or title_v is not None:
+                iso = _sdo_norm_date(date_v if date_v is not None else "")
+                title = _sdo_clean(title_v if title_v is not None else "")
+                if not title and isinstance(date_v, str):
+                    iso2, rest = _sdo_split_date(date_v)
+                    if iso2:
+                        iso, title = iso2, rest
+                if title:
+                    row = {"date": iso, "title": title[:180]}
+                    if subj_v:
+                        row["subject"] = _sdo_clean(subj_v)
+                    out.append(row)
+                if date_v is not None and title_v is not None:
+                    return
+            for v in obj.values():
+                walk(v)
+            return
+        if isinstance(obj, str):
+            r = _sdo_row_from_cells([obj])
+            if r:
+                out.append(r)
+
+    walk(parsed)
+    seen, uniq = set(), []
+    for r in out:
+        key = (r.get("date", ""), r["title"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(r)
+    return uniq
+
+
+def _sdo_decode_text(data):
+    for enc in ("utf-8-sig", "utf-8", "cp1251", "koi8-r"):
+        try:
+            return data.decode(enc)
+        except Exception:
+            continue
+    return data.decode("utf-8", "ignore")
+
+
+def _sdo_parse_bytes(data, filename=""):
+    if not data:
+        return []
+    name = (filename or "").lower()
+    if data[:5] == b"%PDF-":
+        raise ValueError("PDF пока не поддерживается: сохраните страницу СДО как HTML или вставьте таблицу текстом.")
+    if data[:4] == b"PK\x03\x04":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = z.namelist()
+            if any(n.startswith("word/") for n in names):
+                return _sdo_parse_docx(data)
+            if any(n.startswith("xl/") for n in names):
+                return _sdo_parse_xlsx(data)
+        except Exception:
+            raise ValueError("Не удалось открыть файл DOCX/XLSX — возможно, он повреждён.")
+        raise ValueError("Этот архив не похож на документ Word или Excel.")
+    if name.endswith(".doc") or data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise ValueError("Старый формат .doc/.xls не поддерживается — сохраните как .docx/.xlsx или HTML.")
+    head = data[:2000].decode("utf-8", "ignore").lower()
+    if name.endswith(".json") or (not name.endswith((".html", ".htm", ".txt", ".csv", ".tsv")) and head.lstrip().startswith(("{", "["))):
+        try:
+            return _sdo_parse_json_obj(data)
+        except Exception:
+            pass
+    if name.endswith((".html", ".htm")) or "<table" in head or "<html" in head or "<tr" in head:
+        return _sdo_parse_html(_sdo_decode_text(data))
+    if name.endswith((".csv", ".tsv")):
+        text = _sdo_decode_text(data)
+        delim = "\t" if name.endswith(".tsv") or "\t" in text[:500] else (";" if ";" in text[:500] else ",")
+        try:
+            rows = list(csv.reader(io.StringIO(text), delimiter=delim))
+            parsed = _sdo_parse_cells_rows(rows)
+            if parsed:
+                return parsed
+        except Exception:
+            pass
+        return _sdo_parse_text(text)
+    return _sdo_parse_text(_sdo_decode_text(data))
+
+
+@app.route("/api/sdo/parse", methods=["POST"])
+def sdo_parse():
+    try:
+        if request.files:
+            f = request.files.get("file") or next(iter(request.files.values()), None)
+            if f is None:
+                return jsonify({"ok": False, "error": "Файл не выбран."}), 400
+            data = f.read(6 * 1024 * 1024 + 1)
+            if len(data) > 6 * 1024 * 1024:
+                return jsonify({"ok": False, "error": "Файл слишком большой — максимум 6 МБ."}), 400
+            rows = _sdo_parse_bytes(data, f.filename or "")
+        else:
+            payload = request.get_json(silent=True) or {}
+            text = str(payload.get("text") or "")
+            if len(text.encode("utf-8")) > 2 * 1024 * 1024:
+                return jsonify({"ok": False, "error": "Текст слишком большой — вставьте часть таблицы до 2 МБ."}), 400
+            if not text.strip():
+                return jsonify({"ok": False, "error": "Вставьте таблицу или текст со сроками."}), 400
+            rows = _sdo_parse_text(text)
+        rows = rows[:300]
+        if not rows:
+            return jsonify({
+                "ok": False,
+                "error": "Не удалось найти сроки. Скопируйте таблицу из СДО и вставьте её текстом или сохраните страницу как HTML и загрузите файл.",
+            }), 400
+        for r in rows:
+            r.setdefault("date", "")
+            r.setdefault("title", "")
+            r.setdefault("subject", "")
+        return jsonify({"ok": True, "rows": rows, "count": len(rows)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Ошибка разбора: {e}"}), 400
 
 
 if __name__ == "__main__":
