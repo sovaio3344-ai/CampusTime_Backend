@@ -1358,12 +1358,23 @@ function renderPersonalizationControls() {
     </div>`;
 }
 
+function syncPersonalizationControls() {
+    const theme = getCurrentTheme();
+    const accent = (getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || ACCENT_SWATCHES[0]).toLowerCase();
+    const ambient = getAmbientMode();
+    const density = getDensityMode();
+    document.querySelectorAll('.pers-controls').forEach(box => {
+        box.querySelectorAll('[data-a="set-theme"]').forEach(btn => btn.classList.toggle('on', btn.dataset.v === theme));
+        box.querySelectorAll('[data-a="set-accent"]').forEach(btn => btn.classList.toggle('on', String(btn.dataset.v || '').toLowerCase() === accent));
+        box.querySelectorAll('[data-a="set-ambient"]').forEach(btn => btn.classList.toggle('on', btn.dataset.v === ambient));
+        box.querySelectorAll('[data-a="set-density"]').forEach(btn => btn.classList.toggle('on', btn.dataset.v === density));
+        const picker = box.querySelector('[data-a="set-accent-picker"]');
+        if (picker && String(picker.value || '').toLowerCase() !== accent && /^#[0-9a-f]{6}$/i.test(accent)) picker.value = accent;
+    });
+}
+
 function refreshPersonalizationUi() {
-    if (S.tourOpen) {
-        renderTourSlide(S.tourStep);
-        return;
-    }
-    if (S.tab === 'me') render();
+    syncPersonalizationControls();
 }
 
 function tourIllustration(i) {
@@ -5130,6 +5141,7 @@ document.addEventListener('input', e => {
     if (e.target.dataset?.a === 'set-accent-picker') {
         applyAccent(e.target.value);
         try { localStorage.setItem('campustime_accent_v2', e.target.value); } catch (_) { }
+        refreshPersonalizationUi();
         return;
     }
     if (e.target.id === 'reg-group-input') {

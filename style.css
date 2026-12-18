@@ -457,6 +457,7 @@ p {
 .tour-card {
     max-width: 560px;
     width: 100%;
+    height: min(560px, calc(100dvh - 24px));
     padding: 0;
     border: 1px solid var(--ln);
     border-radius: 28px;
@@ -470,6 +471,9 @@ p {
 .tour-slide {
     display: flex;
     flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
     height: 100%;
     animation: slideSmooth 0.32s ease both;
 }
@@ -489,7 +493,8 @@ p {
 .tour-content {
     display: flex;
     flex-direction: column;
-    padding: 26px 28px 22px;
+    flex-shrink: 0;
+    padding: 24px 26px 20px;
 }
 
 .tour-top {
@@ -537,7 +542,7 @@ p {
 .tour-actions {
     display: flex;
     gap: 10px;
-    margin-top: 22px;
+    margin-top: 18px;
 }
 
 .tour-actions .ghost {
@@ -547,18 +552,21 @@ p {
 
 .tour-illustration {
     background: var(--s2);
-    height: 195px;
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px 22px;
+    padding: 14px 22px;
     border-top: 1px solid var(--ln);
+    overflow: hidden;
 }
 
 .tour-illustration svg {
     width: 100%;
     height: 100%;
     max-width: 460px;
+    max-height: 220px;
     display: block;
 }
 
@@ -10031,27 +10039,44 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
 }
 
 /* Тур: финальный слайд персонализации */
+:root[data-density="compact"] .tour-card {
+    padding: 0;
+    border-radius: 28px;
+}
+
 .tour-card {
-    max-height: 92dvh;
-    overflow-y: auto;
+    max-height: none;
+    padding: 0;
+    border-radius: 28px;
+    overflow: hidden;
 }
 
 .tour-desc {
-    margin-top: 8px;
+    margin-top: 6px;
+    margin-bottom: 0;
     font-size: 15px;
     line-height: 1.5;
 }
 
 .tour-personalize .tour-content {
-    padding-bottom: 24px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 20px;
+}
+
+.tour-personalize .tour-actions {
+    margin-top: auto;
+    padding-top: 16px;
 }
 
 .tour-personalize .pers-controls {
-    margin-top: 14px;
-    padding: 14px 15px;
+    margin-top: 12px;
+    padding: 12px 14px;
     border: 1px solid var(--ln);
     border-radius: 16px;
     background: var(--s2);
+    gap: 0;
 }
 
 .tour-personalize .pers-controls > .pers-label:first-child {
@@ -10060,24 +10085,172 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
 
 .tour-personalize .theme-presets {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin: 8px 0 6px;
+    gap: 6px;
+    margin: 6px 0 0;
 }
 
 .tour-personalize .theme-preset-btn {
-    padding: 8px 6px;
+    padding: 7px 6px;
     font-size: 12px;
+    border-radius: 10px;
 }
 
 .tour-personalize .swatch-grid {
-    gap: 8px;
-    margin-top: 8px;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.tour-personalize .swatch-circle {
+    width: 100%;
+    max-width: 36px;
+    aspect-ratio: 1 / 1;
+    justify-self: center;
 }
 
 .tour-personalize .pers-label {
-    margin-top: 10px;
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.tour-personalize .pers-row {
+    margin-top: 6px;
+}
+
+.tour-personalize .pers-row input[type="color"] {
+    width: 38px !important;
+    height: 28px !important;
+}
+
+.tour-personalize .pers-grid {
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.tour-personalize .pers-mode {
+    margin-top: 4px;
+}
+
+.tour-personalize .pers-mode .mode-btn {
+    padding: 6px 6px;
+    font-size: 12px;
 }
 
 @media (max-width: 760px) {
+    #tour-overlay {
+        padding: 8px;
+    }
+
+    .tour-card,
+    :root[data-density="compact"] .tour-card {
+        width: 100%;
+        height: min(560px, calc(100dvh - 16px));
+        max-height: none;
+        border-radius: 22px;
+    }
+
+    .tour-content {
+        padding: 16px 16px 14px;
+    }
+
+    .tour-top {
+        margin-bottom: 12px;
+    }
+
+    .tour-badge {
+        font-size: 11px;
+        padding: 5px 10px;
+        margin-bottom: 10px;
+    }
+
+    .tour-slide h1 {
+        font-size: 22px;
+        line-height: 1.18;
+        margin-bottom: 4px;
+    }
+
+    .tour-desc {
+        font-size: 13.5px;
+        line-height: 1.45;
+        margin-top: 4px;
+    }
+
+    .tour-actions {
+        margin-top: 12px;
+        gap: 8px;
+    }
+
+    .tour-actions .btn,
+    .tour-actions .ghost {
+        padding: 10px 14px;
+        font-size: 14px;
+        border-radius: 12px;
+    }
+
+    .tour-illustration {
+        height: auto;
+        min-height: 120px;
+        margin-top: 0;
+        padding: 10px 8px;
+        align-items: center;
+    }
+
+    .tour-illustration svg {
+        transform: none;
+        width: 100%;
+        height: 100%;
+        max-height: 190px;
+    }
+
+    .tour-personalize .tour-content {
+        padding-bottom: 14px;
+    }
+
+    .tour-personalize .pers-controls {
+        margin-top: 10px;
+        padding: 10px 11px;
+        border-radius: 14px;
+    }
+
+    .tour-personalize .theme-presets {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
+    }
+
+    .tour-personalize .theme-preset-btn {
+        padding: 6px 3px;
+        font-size: 11px;
+    }
+
+    .tour-personalize .swatch-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    .tour-personalize .pers-label {
+        margin-top: 7px;
+        font-size: 11px;
+    }
+
+    .tour-personalize .pers-row {
+        margin-top: 4px;
+    }
+
+    .tour-personalize .pers-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 0;
+    }
+
+    .tour-personalize .pers-mode .mode-btn {
+        padding: 6px 4px;
+        font-size: 11px;
+    }
+
+    .tour-personalize .tour-actions {
+        padding-top: 10px;
+    }
+
     .sdo-hero {
         flex-wrap: wrap;
         gap: 10px;
@@ -10128,14 +10301,6 @@ body[data-daypart="night"] .greet-dot { animation-duration: 4.6s; opacity: 0.72;
     .pers-grid {
         grid-template-columns: 1fr;
         gap: 8px;
-    }
-
-    .tour-personalize .theme-presets {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .tour-personalize .swatch-grid {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 }
 
