@@ -3780,7 +3780,7 @@ const V = {
 
         <div class="ai-command">
           <span class="ai-command-ico">${ic('ai')}</span>
-          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу сдать лабу по C++ в пятницу сложно" aria-label="Команда ИИ-помощнику">
+          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: задача" aria-label="Команда ИИ-помощнику">
           <div class="ai-help-wrap">
             <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Какие команды понимает помощник">?</button>
             ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
@@ -4476,6 +4476,10 @@ function renderTourSlide(i) {
     const step = TOUR[i] || TOUR[0];
     const isPersonal = step.kind === 'personalize';
     const last = i === TOUR.length - 1;
+    const actionsHtml = `<div class="tour-actions">
+        ${i > 0 ? `<button type="button" class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
+        <button type="button" class="btn" data-a="tour" data-v="${last ? TOUR.length : i + 1}">${last ? 'Начать работу' : 'Далее'}</button>
+    </div>`;
     $('#tc').innerHTML = `
         <div class="tour-slide ${isPersonal ? 'tour-personalize' : ''}" key="${i}">
             <div class="tour-content">
@@ -4487,12 +4491,9 @@ function renderTourSlide(i) {
                 <h1>${esc(step.title)}</h1>
                 <p class="mu tour-desc">${esc(step.text)}</p>
                 ${isPersonal ? renderPersonalizationControls() : ''}
-                <div class="tour-actions">
-                    ${i > 0 ? `<button type="button" class="ghost" data-a="tour" data-v="${i - 1}">Назад</button>` : ''}
-                    <button type="button" class="btn" data-a="tour" data-v="${last ? TOUR.length : i + 1}">${last ? 'Начать работу' : 'Далее'}</button>
-                </div>
+                ${isPersonal ? '' : actionsHtml}
             </div>
-            ${isPersonal ? '' : `<div class="tour-illustration">${tourIllustration(i)}</div>`}
+            ${isPersonal ? actionsHtml : `<div class="tour-illustration">${tourIllustration(i)}</div>`}
         </div>`;
 }
 

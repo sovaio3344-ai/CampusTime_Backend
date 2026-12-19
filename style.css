@@ -11241,3 +11241,326 @@ html:has(#auth:not([hidden])) body {
         text-align: left;
     }
 }
+
+/* ---------- Mobile polish: tour hints, round swatches, fitting controls ---------- */
+.swatch-circle {
+    height: auto;
+    aspect-ratio: 1 / 1;
+}
+
+.tour-personalize .tour-content {
+    padding-bottom: 10px;
+    overscroll-behavior: contain;
+}
+
+.tour-personalize .tour-actions {
+    flex: none;
+    margin-top: 0;
+    padding: 12px 26px 20px;
+    border-top: 1px solid var(--ln);
+    background: var(--sf);
+}
+
+.tour-card:has(.tour-personalize),
+:root[data-density="compact"] .tour-card:has(.tour-personalize) {
+    height: min(640px, calc(100dvh - 24px));
+    max-height: none;
+}
+
+.tour-personalize .swatch-grid {
+    gap: 8px 6px;
+}
+
+.tour-personalize .swatch-circle {
+    width: 100%;
+    max-width: 34px;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    justify-self: center;
+}
+
+@media (max-width: 768px) {
+    .cal-actions .mode-switch {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .cal-actions .mode-switch::-webkit-scrollbar {
+        display: none;
+    }
+
+    .cal-actions .mode-switch .mode-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
+    .effort-btn {
+        white-space: normal;
+        line-height: 1.2;
+        text-align: center;
+    }
+
+    .ai-command input::placeholder {
+        font-size: 13px;
+    }
+}
+
+@media (max-width: 760px) {
+    #tour-overlay {
+        padding: 8px;
+    }
+
+    .tour-top {
+        margin-bottom: 12px;
+    }
+
+    .tour-dots {
+        gap: 5px;
+    }
+
+    .tour-dots i {
+        width: 18px;
+        height: 5px;
+    }
+
+    .tour-dots i.on {
+        width: 36px;
+        height: 5px;
+    }
+
+    .tour-top .link {
+        font-size: 13px;
+        padding: 5px 2px;
+    }
+
+    .tour-badge {
+        gap: 8px;
+        padding: 7px 12px;
+        border-radius: 12px;
+        font-size: 12.5px;
+        line-height: 1.3;
+        margin-bottom: 12px;
+        max-width: 100%;
+    }
+
+    .tour-badge svg {
+        width: 17px;
+        height: 17px;
+        flex: none;
+    }
+
+    .tour-badge span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .tour-slide h1 {
+        font-size: 23px;
+        line-height: 1.18;
+        margin-bottom: 4px;
+    }
+
+    .tour-desc {
+        font-size: 14px;
+        line-height: 1.5;
+        margin-top: 4px;
+    }
+
+    .tour-actions {
+        gap: 8px;
+        margin-top: 12px;
+    }
+
+    .tour-actions .btn,
+    .tour-actions .ghost {
+        min-height: 44px;
+        padding: 11px 16px;
+        font-size: 14.5px;
+        border-radius: 12px;
+    }
+
+    .tour-card:has(.tour-personalize),
+    :root[data-density="compact"] .tour-card:has(.tour-personalize) {
+        height: auto;
+        max-height: calc(100dvh - 16px);
+    }
+
+    .tour-personalize .tour-top {
+        margin-bottom: 8px;
+    }
+
+    .tour-personalize .tour-badge {
+        margin-bottom: 9px;
+    }
+
+    .tour-personalize .tour-slide h1 {
+        font-size: 21px;
+    }
+
+    .tour-personalize .tour-desc {
+        font-size: 13.5px;
+        line-height: 1.42;
+    }
+
+    .tour-personalize .tour-content {
+        padding: 14px 16px 6px;
+        overflow-y: auto;
+    }
+
+    .tour-personalize .tour-actions {
+        margin-top: 0;
+        padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .tour-personalize .pers-controls {
+        margin-top: 8px;
+        padding: 7px 10px;
+        border-radius: 14px;
+    }
+
+    .tour-personalize .theme-presets {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
+    }
+
+    .tour-personalize .theme-preset-btn {
+        padding: 7px 3px;
+        font-size: 11.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .tour-personalize .swatch-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 5px 6px;
+    }
+
+    .tour-personalize .swatch-circle {
+        width: 100%;
+        max-width: 32px;
+        height: auto;
+        aspect-ratio: 1 / 1;
+        justify-self: center;
+    }
+
+    .tour-personalize .pers-label {
+        margin-top: 5px;
+        font-size: 11.5px;
+    }
+
+    .tour-personalize .pers-row {
+        margin-top: 3px;
+    }
+
+    .tour-personalize .pers-row input[type="color"] {
+        width: 40px !important;
+        height: 30px !important;
+    }
+
+    .tour-personalize .pers-grid {
+        grid-template-columns: 1fr;
+        gap: 6px;
+        margin-top: 0;
+    }
+
+    .tour-personalize .pers-mode .mode-btn,
+    .tour-personalize .pers-controls .pers-mode .mode-btn {
+        padding: 7px 6px;
+        font-size: 12px;
+    }
+
+    .tour-personalize .tour-actions {
+        padding-top: 10px;
+    }
+
+    .me-personal-head {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .me-personal-head b {
+        font-size: 16px;
+    }
+
+    .me-personal-head .ghost {
+        flex: none;
+        white-space: nowrap;
+        padding: 7px 10px;
+        font-size: 12px;
+        min-height: 34px;
+    }
+}
+
+@media (max-width: 480px) {
+    .cal-actions .mode-switch,
+    .tasks-toolbar .mode-switch {
+        gap: 2px;
+    }
+
+    .cal-actions .mode-switch .mode-btn {
+        padding: 6px 7px;
+        font-size: 11.5px;
+    }
+
+    .tasks-toolbar .mode-switch .mode-btn {
+        padding: 6px 5px;
+        font-size: 11.5px;
+    }
+
+    .effort-scale {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+    }
+
+    .effort-btn {
+        padding: 6px 4px;
+        font-size: 12px;
+    }
+}
+
+@media (max-width: 344px) {
+    .cal-head {
+        flex-wrap: nowrap;
+        gap: 4px;
+    }
+
+    .cal-head .ghost {
+        padding: 6px 7px;
+        font-size: 11.5px;
+        min-height: 32px;
+        white-space: nowrap;
+    }
+
+    .cal-head .cal-month-title {
+        font-size: 14px;
+        white-space: nowrap;
+    }
+
+    .cal-actions {
+        gap: 5px;
+    }
+
+    .cal-actions .ghost,
+    .cal-actions .btn {
+        padding: 7px 7px;
+        font-size: 11.5px;
+        white-space: nowrap;
+    }
+
+    .cal-actions .mode-switch,
+    .tasks-toolbar .mode-switch {
+        padding: 2px;
+        gap: 1px;
+    }
+
+    .cal-actions .mode-switch .mode-btn,
+    .tasks-toolbar .mode-switch .mode-btn {
+        padding: 6px 4px;
+        font-size: 11px;
+    }
+}
