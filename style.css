@@ -11137,3 +11137,107 @@ html:has(#auth:not([hidden])) body {
         max-height: calc(100dvh / 1.29375 - 32px);
     }
 }
+
+/* ---------- Free rooms: checked groups sample + readable light toast ---------- */
+.quiet-groups {
+    margin: 0 0 10px;
+    border: 1px solid var(--ln);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--s2) 65%, transparent);
+}
+
+.quiet-groups summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--tx);
+    cursor: pointer;
+    user-select: none;
+}
+
+.quiet-groups summary::-webkit-details-marker {
+    display: none;
+}
+
+.quiet-groups summary::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-left: 1px;
+    border-right: 1.5px solid var(--mu);
+    border-bottom: 1.5px solid var(--mu);
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+}
+
+.quiet-groups[open] summary::before {
+    transform: rotate(45deg);
+}
+
+.quiet-groups summary span {
+    margin-left: auto;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--mu);
+}
+
+.quiet-group-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 0 11px 10px;
+}
+
+.quiet-group {
+    padding: 3px 8px;
+    border: 1px solid var(--ln);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--sf) 70%, transparent);
+    color: var(--mu);
+    font-size: 11.5px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.quiet-group.own {
+    border-color: color-mix(in srgb, var(--c-class) 35%, transparent);
+    background: color-mix(in srgb, var(--c-class) 10%, transparent);
+    color: var(--c-class-tx);
+    font-weight: 600;
+}
+
+.quiet-actions .bd {
+    white-space: normal;
+    line-height: 1.35;
+    text-align: right;
+}
+
+:root[data-theme="light"] .quiet-groups {
+    background: rgba(20, 26, 40, 0.025);
+}
+
+:root[data-theme="light"] .quiet-group {
+    background: rgba(20, 26, 40, 0.035);
+}
+
+:root[data-theme="light"] .quiet-actions .bd {
+    color: var(--mu);
+}
+
+:root[data-theme="light"] #toast {
+    background: #171B2A;
+    color: #F4F5FA;
+    box-shadow: 0 14px 30px rgba(15, 23, 42, 0.24);
+}
+
+@media (max-width: 768px) {
+    .quiet-actions .bd {
+        text-align: left;
+    }
+}

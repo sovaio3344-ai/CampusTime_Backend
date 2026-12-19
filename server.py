@@ -1106,6 +1106,7 @@ _ROOM_SCAN = {
     "scanned": 0,
     "failed": 0,
     "total": 0,
+    "targets": [],
     "lessons": {},
     "updated_at": "",
     "finished": False,
@@ -1327,6 +1328,9 @@ def free_rooms():
             }
             if _ROOM_SCAN.get("date") == date_iso
             else {},
+            "targets": list(_ROOM_SCAN.get("targets") or [])
+            if _ROOM_SCAN.get("date") == date_iso
+            else [],
         }
 
     response = {
@@ -1337,7 +1341,9 @@ def free_rooms():
         "until": end_label,
         "loading": snap["loading"],
         "scanned": snap["scanned"],
+        "failed": snap["failed"],
         "total": snap["total"],
+        "targets": snap["targets"],
         "updated_at": snap["updated_at"],
         "rooms": [],
         "error": "",

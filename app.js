@@ -500,7 +500,8 @@ const TRAVEL_MATRIX = {
 
 let nid = 0;
 let groupCatalogTimer = null;
-const E = (d, s, e, t, r, k, w = 0, dateIso = '', ty = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso, ty });
+const AI_FOCUS_SOURCE = 'Слот из ИИ-плана';
+const E = (d, s, e, t, r, k, w = 0, dateIso = '', ty = '') => ({ id: ++nid, d, s, e, t, r: r || '', k: k || 'pair', st: '', rep: '', w, dateIso, ty, src: '', taskId: null });
 
 function getDayGreeting(hour = new Date().getHours()) {
     if (hour >= 5 && hour < 12) return 'Доброе утро';
@@ -634,6 +635,7 @@ function saveAvatarFor(name, group, url) {
 
 function saveLocalState() {
     try {
+        syncFocusEvents();
         const snapshot = {
             userName: S.userName,
             group: S.group,
@@ -686,6 +688,7 @@ function loadLocalState() {
             S.ev.forEach(e => { if (typeof e.id === 'number' && e.id > nid) nid = e.id; });
         }
         if (Array.isArray(p.tasks)) S.tasks = p.tasks.filter(t => t && t.t && t.dlIso).map(t => ({ ...t, done: !!t.done }));
+        syncFocusEvents();
         if (p.attendance && typeof p.attendance === 'object' && !Array.isArray(p.attendance)) {
             S.attendance = {};
             Object.entries(p.attendance).forEach(([k, v]) => {
@@ -1582,6 +1585,31 @@ function dayPairsForIso(iso) {
     return sorted(list.map((item, idx) => remoteItemToEvent(item, iso, idx)));
 }
 
+function isAiFocusEvent(x) {
+    return !!(x && x.k === 'own' && (x.src === 'ai-focus' || x.r === AI_FOCUS_SOURCE));
+}
+
+function syncFocusEvents() {
+    if (!Array.isArray(S.ev) || !S.ev.length) return;
+    S.ev = S.ev.filter(x => {
+        if (!isAiFocusEvent(x)) return true;
+        let task = x.taskId != null ? S.tasks.find(t => String(t.id) === String(x.taskId)) : null;
+        if (!task) {
+            const m = String(x.t || '').match(/^Фокус:\s*(.+)$/);
+            if (m) task = S.tasks.find(t => String(t.t || '').trim() === m[1].trim());
+        }
+        if (!task) return false;
+        const iso = String(x.dateIso || '');
+        if (!iso) return false;
+        if (task.dlIso && iso > String(task.dlIso)) return false;
+        x.taskId = task.id;
+        x.src = 'ai-focus';
+        x.r = '';
+        x.t = `Фокус: ${task.t}`;
+        return true;
+    });
+}
+
 function nextLessonInfo() {
     const now = new Date();
     const nowAbs = now.getHours() * 60 + now.getMinutes();
@@ -1683,6 +1711,7 @@ const evH = (x, hl) => {
         </li>`;
     }
     const cat = evCat(x);
+    const focus = isAiFocusEvent(x);
     const typeText = x.ty ? typeLabel(x.ty) : '';
     const dlTasks = x.k === 'pair' ? tasksForEvent(x, x.dateIso) : [];
     const dlHtml = dlTasks.length ? `<div class="ev-deadlines">${dlTasks.map(k => `<span class="ev-deadline"><em>Сдать</em>${esc(k.t)}</span>`).join('')}</div>` : '';
@@ -1690,7 +1719,7 @@ const evH = (x, hl) => {
     const linkHtml = linkInfo
         ? `<a class="ev-link" href="${esc(linkInfo.url)}" target="_blank" rel="noopener" title="${linkInfo.online ? 'Открыть онлайн-пару' : 'Открыть ссылку'}">${linkInfo.online ? 'Онлайн' : 'Ссылка'} ↗</a>`
         : '';
-    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><div class="ev-head"><b>${esc(x.t)}</b>${linkHtml}</div><div class="ev-meta">${x.r ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? '<em class="bd cat-event">Личное событие</em>' : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${dlHtml}${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
+    return `<li class="ev ${cat} ${esc(x.k)} ${esc(x.st)} ${hl ? 'hl' : ''}"><div class="t">${esc(x.s)}<br><small>${esc(x.e)}</small></div><div class="b"><div class="ev-head"><b>${esc(x.t)}</b>${linkHtml}</div><div class="ev-meta">${x.r && !focus ? `<span class="mu">${esc(x.r)}</span>` : ''}${typeText ? `<em class="bd ev-bd ${cat}">${esc(typeText)}</em>` : ''}${x.k !== 'pair' ? `<em class="bd cat-event">${focus ? 'Фокус по заданию' : 'Личное событие'}</em>` : ''}${x.st === 'm' ? '<em class="bd w">перенесено</em>' : ''}${x.st === 'x' ? '<em class="bd w">отменено</em>' : ''}</div>${dlHtml}${S.role === 'm' && x.k === 'pair' && x.st !== 'x' ? `<div class="chips ev-actions"><button class="ghost" data-a="mv" data-v="${x.id}">+1 час</button><button class="ghost" data-a="cx" data-v="${x.id}">Отменить</button></div>` : ''}</div></li>`;
 };
 
 function wakeInfo() {
@@ -1720,15 +1749,27 @@ function workloadHours() {
     });
 }
 
-function freeSlotSuggestion() {
-    const top = ranked()[0];
+function freeSlotSuggestion(taskOverride = null) {
+    const now = new Date();
+    const hasFutureDue = k => {
+        const due = taskDueDate(k);
+        return !!(due && due.getTime() > now.getTime());
+    };
+    let top = taskOverride && hasFutureDue(taskOverride) ? taskOverride : null;
+    if (!top && !taskOverride) {
+        top = S.tasks.filter(k => k && !k.done && hasFutureDue(k))
+            .sort((a, b) => prio(b).r - prio(a).r)[0] || null;
+    }
     if (!top) return null;
+    const due = taskDueDate(top);
+    const dueIso = String(top.dlIso || '');
+    const dueMin = due.getHours() * 60 + due.getMinutes();
     const needMin = Math.max(60, Math.min(240, Math.round(est(top) * 60)));
     const slotLen = Math.min(120, needMin);
-    const now = new Date();
     for (let off = 0; off < 5; off++) {
         const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off);
         const iso = isoOfDate(d);
+        if (dueIso && iso > dueIso) break;
         const busy = sorted(dayPairsForIso(iso))
             .map(p => [mins(p.s), mins(p.e)])
             .filter(b => b[1] > b[0])
@@ -1745,7 +1786,9 @@ function freeSlotSuggestion() {
         if (cursor < dayEnd) windows.push([cursor, dayEnd]);
         for (const [ws, we] of windows) {
             const start = Math.ceil(ws / 15) * 15;
-            const end = Math.min(we, start + slotLen);
+            let limit = Math.min(we, dayEnd);
+            if (dueIso && iso === dueIso) limit = Math.min(limit, dueMin);
+            const end = Math.min(limit, start + slotLen);
             if (end - start >= 60) {
                 const label = off === 0 ? 'Сегодня' : off === 1 ? 'Завтра' : DAYS_SHORT[(d.getDay() + 6) % 7];
                 return { top, iso, label, start: fmt(start), end: fmt(end), needMin, slotLen };
@@ -2169,8 +2212,8 @@ function getAiScenarioInsight(code) {
             ? 'Зафиксированы изменения: ' + c.map(x => `«${x.t}» (${DAYS[x.d][0]}) — ${x.st === 'x' ? 'отменено' : 'перенесено на ' + x.s}`).join('; ') + '.'
             : 'Переносов и отмен в расписании не обнаружено. Аудитории указаны в карточках занятий.';
         return {
-            title: 'Аудитории и изменения расписания',
-            text: `${changesTxt} Основной учебный корпус: ${camp.name} (${camp.addr}).`,
+            title: 'Сводка расписания',
+            text: `Сегодня занятий: ${dayPairsForIso(TODAY_ISO).length}. ${changesTxt} Основной учебный корпус: ${camp.name} (${camp.addr}).`,
             src: [cp, 'Уведомления старосты'],
             conf: off ? 60 : 95,
             act: ['tab', 'cal', 'Открыть расписание']
@@ -2778,6 +2821,23 @@ function renderZonesCard() {
     const loading = S.freeRoomsLoading || !!(data && data.loading);
     const scanned = data ? (data.scanned || 0) : 0;
     const total = data ? (data.total || 0) : 0;
+    const failed = data ? (data.failed || 0) : 0;
+    const targets = data && Array.isArray(data.targets) ? data.targets : [];
+    const totalGroups = total || targets.length;
+    const ownGroup = String(S.group || '').trim();
+    const ownIncluded = !!ownGroup && (targets.length ? targets.includes(ownGroup) : true);
+    const othersCnt = targets.length
+        ? targets.filter(g => !ownGroup || g !== ownGroup).length
+        : Math.max(0, totalGroups - (ownIncluded ? 1 : 0));
+    const groupsWord = n => `${n} ${pl(n, ['группа', 'группы', 'групп'])}`;
+    const sampleText = loading
+        ? `Проверено ${scanned} из ${totalGroups || '…'} ${pl(totalGroups || 0, ['группы', 'групп', 'групп'])}`
+        : (totalGroups
+            ? `Проверено ${groupsWord(scanned)}${failed ? ` · не ответили: ${failed}` : ''}`
+            : 'Расписание групп пока не проверено');
+    const scopeText = ownGroup && ownIncluded
+        ? `ваша группа ${ownGroup}${othersCnt ? ` и ещё ${othersCnt} ${pl(othersCnt, ['группа', 'группы', 'групп'])} из других направлений` : ''}`
+        : `${totalGroups ? groupsWord(totalGroups) : 'выборка групп'} из разных направлений`;
     const at = data && data.at ? data.at : hhmmNow();
     const duration = (data && data.duration) || 90;
     const endWin = fmt(mins(at) + duration);
@@ -2790,12 +2850,16 @@ function renderZonesCard() {
                 ? `свободно ${rooms.length} ${pl(rooms.length, ['аудитория', 'аудитории', 'аудиторий'])} по расписанию`
                 : 'свободных аудиторий по расписанию не найдено';
     const liveBadge = loading
-        ? `Сканируем расписание: ${scanned}/${total || '…'}`
+        ? 'Проверяем аудитории…'
         : data && data.error
             ? 'Аудитории недоступны'
             : rooms.length
                 ? `${rooms.length} ${pl(rooms.length, ['свободная аудитория', 'свободные аудитории', 'свободных аудиторий'])}`
-                : 'Свободных аудиторий не найдено';
+                : 'Свободных аудиторий нет';
+    const groupsDetails = targets.length ? `<details class="quiet-groups">
+        <summary>Какие группы проверялись <span>${targets.length === totalGroups ? `все ${targets.length}` : `${targets.length} из ${totalGroups}`}</span></summary>
+        <div class="quiet-group-list">${targets.map(g => `<span class="quiet-group ${ownGroup && g === ownGroup ? 'own' : ''}">${esc(g)}${ownGroup && g === ownGroup ? ' · ваша' : ''}</span>`).join('')}</div>
+      </details>` : '';
     return `<div class="card zones-card">
       <div class="zones-head">
         <div>
@@ -2836,20 +2900,23 @@ function renderZonesCard() {
           <div>
             <span class="kicker">Свободные аудитории корпуса</span>
             <b>Где сейчас тихо · ${esc(camp.name)}</b>
-            <p class="mu">Окно ${esc(at)}–${esc(endWin)} · занятия в проверенных группах не проводятся</p>
+            <p class="mu">Окно ${esc(at)}–${esc(endWin)} · сверяем расписание: ${esc(scopeText)}</p>
           </div>
           <div class="quiet-actions">
-            <span class="bd ${!loading && scanned ? 'ok' : ''}">${loading ? `Сканируем группы: ${scanned}/${total || '…'}` : `Проверено групп: ${scanned}`}</span>
+            <span class="bd ${!loading && scanned && !failed ? 'ok' : ''}">${esc(sampleText)}</span>
             <button type="button" class="ghost" data-a="quiet-refresh">Обновить</button>
           </div>
         </div>
+        ${groupsDetails}
         ${data && data.error
             ? `<div class="quiet-empty">${esc(data.error)}</div>`
             : rooms.length
                 ? `<div class="quiet-grid">${rooms.map(r => `<div class="quiet-room"><b>${esc(r.room)}</b><span>свободна до ${esc(r.freeUntil || endWin)}</span></div>`).join('')}</div>`
-                : `<div class="quiet-empty">${loading ? 'Сканируем расписание групп — список аудиторий появится через несколько секунд.' : 'В расписании проверенных групп нет свободных аудиторий этого корпуса на ближайшие 1,5 часа.'}</div>`}
+                : `<div class="quiet-empty">${loading
+                    ? `Ищем свободные аудитории в корпусе «${esc(camp.name)}». Список появится через несколько секунд, как только ответят группы.`
+                    : `В расписании проверенных групп в корпусе «${esc(camp.name)}» не нашлось аудитории, свободной в окне ${esc(at)}–${esc(endWin)}.`}</div>`}
       </div>
-      <p class="zones-note">Загруженность зон не измеряется датчиками: статус «Открыто / Закрыто» рассчитан по официальному режиму работы, доступность аудиторий — по расписанию групп Мосполитеха.</p>
+      <p class="zones-note"><b>Как считается:</b> проверяем ${totalGroups ? groupsWord(totalGroups) : 'выборку групп'}${ownIncluded && ownGroup ? ` — вашу ${esc(ownGroup)} и ещё ${othersCnt} ${pl(othersCnt, ['группу', 'группы', 'групп'])} из других направлений` : ''}. Аудитория попадает в список, если она есть в их расписании и в это окно там нет пары. Это выборка, а не полное расписание всех групп вуза. Статус «Открыто / Закрыто» у зон — по официальному режиму работы.</p>
     </div>`;
 }
 
@@ -2893,7 +2960,7 @@ function renderAiScenarioCard() {
     const w = wakeInfo();
     const camp = getCampus();
     const top = ranked()[0];
-    const slot = freeSlotSuggestion();
+    const slot = top ? freeSlotSuggestion(top) : null;
 
     if (code === 'wake') {
         if (!w) {
@@ -2962,18 +3029,29 @@ function renderAiScenarioCard() {
     const todayList = dayPairsForIso(TODAY_ISO);
     const changes = S.ev.filter(x => x.st);
     const nx = nextLessonInfo();
-    const changeText = changes.length
-        ? changes.slice(0, 2).map(x => `${x.t} — ${x.st === 'x' ? 'отменено' : `перенос на ${x.s}`}`).join('; ')
-        : (todayList.length ? `Сегодня ${todayList.length} ${pl(todayList.length, ['занятие', 'занятия', 'занятий'])} · первое в ${todayList[0].s}` : 'Сегодня занятий нет');
+    const todayCnt = todayList.length;
+    const dayWord = nx ? (nx.dayOffset === 0 ? 'сегодня' : nx.dayOffset === 1 ? 'завтра' : `через ${nx.dayOffset} дн.`) : '';
+    const nextWhen = nx ? `${dayWord} · ${nx.p.t || 'занятие'}${nx.p.r ? ` · ${nx.p.r}` : ''}` : '';
+    const changeItems = changes.slice(0, 2).map(x => `${x.t} — ${x.st === 'x' ? 'отменено' : `перенос на ${x.s}`}`).join('; ');
+    const footText = changes.length
+        ? changeItems
+        : todayCnt
+            ? `Первое занятие сегодня в ${todayList[0].s}${todayList[0].t ? ` · ${todayList[0].t}` : ''}${todayList[0].r ? ` · ${todayList[0].r}` : ''}`
+            : nx
+                ? `Ближайшее занятие: ${nextWhen}`
+                : 'В ближайшие дни занятий нет';
     return `<div class="card ai-result">
-      <div class="ai-result-head"><div><span class="kicker">Изменения в расписании</span><b class="ai-result-title">${changes.length ? `Изменений: ${changes.length}` : 'Изменений нет'}</b></div><em class="bd ${changes.length ? 'w' : 'ok'}">${changes.length ? 'Есть изменения' : 'Без изменений'}</em></div>
+      <div class="ai-result-head">
+        <div><span class="kicker">Сводка расписания</span><b class="ai-result-title">${todayCnt ? `Сегодня ${todayCnt} ${pl(todayCnt, ['занятие', 'занятия', 'занятий'])}` : 'Сегодня занятий нет'}</b></div>
+        <em class="bd ${changes.length ? 'w' : 'ok'}">${changes.length ? `Изменений: ${changes.length}` : 'Без переносов и отмен'}</em>
+      </div>
       <div class="ai-result-nums">
-        <div class="ai-metric"><span>Занятий сегодня</span><b>${todayList.length}</b><small>${todayList.length ? `первое в ${esc(todayList[0].s)}` : 'свободный день'}</small></div>
-        <div class="ai-metric"><span>Ближайшее</span><b>${nx ? `${esc(nx.p.s)}–${esc(nx.p.e)}` : '—'}</b><small>${nx ? `${nx.dayOffset ? 'завтра' : 'сегодня'} · ${esc(nx.p.r || 'аудитория')}` : 'в ближайшие дни'}</small></div>
-        <div class="ai-metric"><span>Корпус</span><b>${esc(camp.name)}</b><small>${esc(camp.metro)}</small></div>
+        <div class="ai-metric"><span>Сегодня</span><b>${todayCnt}</b><small>${todayCnt ? `первое в ${esc(todayList[0].s)}` : 'свободный день'}</small></div>
+        <div class="ai-metric"><span>Ближайшая пара</span><b>${nx ? `${esc(nx.p.s)}–${esc(nx.p.e)}` : '—'}</b><small>${nx ? esc(nextWhen) : 'в ближайшие 10 дней пар нет'}</small></div>
+        <div class="ai-metric"><span>Переносы и отмены</span><b>${changes.length ? changes.length : 'Нет'}</b><small>${changes.length ? 'подробности ниже' : 'всё идёт по расписанию'}</small></div>
       </div>
       <div class="ai-result-foot">
-        <span class="mu">${esc(changeText)}</span>
+        <span class="mu">${esc(footText)}</span>
         <button type="button" class="btn sm" data-a="tab" data-v="cal">Открыть расписание</button>
       </div>
     </div>`;
@@ -3679,12 +3757,12 @@ const V = {
         const w = wakeInfo();
         const top = ranked()[0];
         const p = top ? prio(top) : null;
-        const slot = top ? freeSlotSuggestion() : null;
+        const slot = top ? freeSlotSuggestion(top) : null;
         const scenarios = [
             ['wake', 'clock', 'Утренний расчёт', 'Подъём и выход из дома'],
             ['tasks', 'tasks', 'Приоритет задач', 'Что делать в первую очередь'],
             ['route', 'nav', 'Маршрут до корпуса', 'Время в пути и выход'],
-            ['rooms', 'cal', 'Изменения в расписании', 'Занятия и переносы']
+            ['rooms', 'cal', 'Сводка расписания', 'Сегодня, пара и изменения']
         ];
         const focusAction = (slot && top)
             ? `<button type="button" class="btn" data-a="schedule-block">Запланировать фокус-блок</button>`
@@ -4866,10 +4944,13 @@ const A = {
     },
     'schedule-block'() {
         const sug = freeSlotSuggestion();
-        if (!sug) return toast('Свободного окна не нашлось');
+        if (!sug) return toast('Свободного окна до дедлайна не нашлось');
         const dObj = new Date(`${sug.iso}T00:00:00`);
         const wd = (dObj.getDay() + 6) % 7;
-        S.ev.push(E(wd, sug.start, sug.end, `Фокус: ${sug.top.t}`, 'Слот из ИИ-плана', 'own', 0, sug.iso));
+        const focus = E(wd, sug.start, sug.end, `Фокус: ${sug.top.t}`, '', 'own', 0, sug.iso);
+        focus.src = 'ai-focus';
+        focus.taskId = sug.top.id;
+        S.ev.push(focus);
         saveLocalState();
         persistSessionToServer();
         render();
@@ -4933,6 +5014,8 @@ const A = {
         S.customHome = v;
         S.addrQuery = v;
         S.showSuggest = false;
+        S.dormId = 'home';
+        S.selectedRouteIdx = 0;
         saveLocalState();
         persistSessionToServer();
         render();
@@ -4958,6 +5041,10 @@ const A = {
             S.customHome = input.value.trim();
             S.addrQuery = S.customHome;
             S.showSuggest = false;
+        }
+        if (S.customHome || S.homeTravelMins != null) {
+            S.dormId = 'home';
+            S.selectedRouteIdx = 0;
         }
         saveLocalState();
         persistSessionToServer();
@@ -5435,6 +5522,10 @@ document.addEventListener('input', e => {
         const raw = e.target.value.trim();
         const n = Math.round(Number(raw));
         S.homeTravelMins = raw && Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(300, n)) : null;
+        if (S.homeTravelMins != null) {
+            S.dormId = 'home';
+            S.selectedRouteIdx = 0;
+        }
         saveLocalState();
         schedulePersistSession();
         return;
@@ -5462,6 +5553,10 @@ document.addEventListener('input', e => {
         S.addrQuery = e.target.value;
         S.customHome = e.target.value;
         S.showSuggest = true;
+        if (S.customHome.trim()) {
+            S.dormId = 'home';
+            S.selectedRouteIdx = 0;
+        }
         render();
         const freshInput = $('#home-addr');
         if (freshInput) {
