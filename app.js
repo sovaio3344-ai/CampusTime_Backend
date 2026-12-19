@@ -102,35 +102,14 @@ function buildMonthMeta(year, month0) {
     };
 }
 
-let MONTHS = [];
-let CURRENT_MONTH_IDX = 0;
-function rebuildMonths(taskIsos = [], adjustState = false) {
+const MONTHS = (() => {
     const now = new Date();
-    const acadYear = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
-    let minD = new Date(acadYear, 8, 1);
-    let maxD = new Date(acadYear + 1, 7, 1);
-    taskIsos.forEach(iso => {
-        const m = /^(\d{4})-(\d{2})/.exec(String(iso || ''));
-        if (!m) return;
-        const d = new Date(+m[1], +m[2] - 1, 1);
-        if (d < minD) minD = d;
-        if (d > maxD) maxD = d;
-    });
-    const prevMonth = adjustState && MONTHS[S.monthIdx]
-        ? { year: MONTHS[S.monthIdx].year, month0: MONTHS[S.monthIdx].month0 }
-        : null;
-    const count = (maxD.getFullYear() - minD.getFullYear()) * 12 + (maxD.getMonth() - minD.getMonth()) + 1;
-    MONTHS = Array.from({ length: count }, (_, i) => {
-        const d = new Date(minD.getFullYear(), minD.getMonth() + i, 1);
+    return Array.from({ length: 8 }, (_, i) => {
+        const d = new Date(now.getFullYear(), now.getMonth() - 1 + i, 1);
         return buildMonthMeta(d.getFullYear(), d.getMonth());
     });
-    CURRENT_MONTH_IDX = (now.getFullYear() - minD.getFullYear()) * 12 + (now.getMonth() - minD.getMonth());
-    if (prevMonth) {
-        const idx = MONTHS.findIndex(m => m.year === prevMonth.year && m.month0 === prevMonth.month0);
-        if (idx >= 0) S.monthIdx = idx;
-    }
-}
-rebuildMonths();
+})();
+const CURRENT_MONTH_IDX = 1;
 const todayMonthIdx = () => {
     const now = new Date();
     const idx = MONTHS.findIndex(m => m.year === now.getFullYear() && m.month0 === now.getMonth());
@@ -6322,10 +6301,6 @@ document.addEventListener('change', e => {
     applyDensityMode(getDensityMode());
 
     loadLocalState();
-    rebuildMonths([
-        ...S.tasks.map(t => t && t.dlIso),
-        ...(S.ev || []).filter(x => x && x.k === 'own' && x.dateIso).map(x => x.dateIso)
-    ], true);
 
     document.body.dataset.daypart = ctDaypart();
     const ambient = ensureAmbientBg();
