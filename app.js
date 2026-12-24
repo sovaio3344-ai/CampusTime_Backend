@@ -568,6 +568,8 @@ const S = {
     remoteSessionDays: {},
     remoteTeacherDays: {},
     scheduleMeta: {},
+    scheduleErrors: {},
+    scheduleLoading: {},
     sessionLoading: false,
     attendance: {},
     freeRooms: null,
@@ -1035,13 +1037,7 @@ function weekBucketForDate(monthIdx, dayNum) {
 
 function filteredTeachers() {
     const q = (S.teacherInput || S.selectedTeacher || '').trim().toLowerCase();
-    const pool = S.knownTeachers.length
-        ? S.knownTeachers
-        : [
-            { full: 'Иванов Алексей Сергеевич', short: 'Иванов А.С.' },
-            { full: 'Смирнова Елена Викторовна', short: 'Смирнова Е.В.' },
-            { full: 'Соколов Дмитрий Игоревич', short: 'Соколов Д.И.' }
-        ];
+    const pool = S.knownTeachers || [];
     if (!q) return pool.slice(0, 10);
     return pool.filter(t => t.full.toLowerCase().includes(q) || t.short.toLowerCase().includes(q)).slice(0, 10);
 }
@@ -1209,9 +1205,9 @@ async function fetchTeachersCatalog(q = '') {
                 S.knownTeachers = [...byName.values()].sort((a, b) => String(a.short).localeCompare(String(b.short), 'ru'));
                 if (S.tab === 'cal' && S.calMode === 'teacher' && document.activeElement?.id !== 'teacher-input') render();
             }
-            if (data.loading && ctTeacherPolls < 6) {
+            if (data.loading && ctTeacherPolls < 20) {
                 ctTeacherPolls += 1;
-                setTimeout(() => fetchTeachersCatalog(q), 15000);
+                setTimeout(() => fetchTeachersCatalog(q), 5000);
             }
         }
     } catch (_) { }
@@ -1231,24 +1227,43 @@ async function loadBaseSchedule(group) {
     } catch (_) { }
 }
 
+let ctTeacherSchedTimer = 0;
+let ctTeacherInputTimer = 0;
+let ctTeacherSchedPolls = 0;
+let ctTeacherSchedKey = '';
+
 async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherOverride = '') {
     const grp = String(group || S.group || '').trim().replace(/\s+/g, '').toUpperCase();
     const tQuery = (teacherOverride || S.selectedTeacher || S.teacherInput || '').trim();
     if (mode !== 'teacher' && !grp) return;
     if (mode === 'uni') return;
+    if (mode === 'teacher' && !tQuery) return;
 
     const dateParam = startDateStr || formatDateIso(S.monthIdx, S.selectedDayNum);
     const teacherParam = mode === 'teacher' ? `&teacher=${encodeURIComponent(tQuery)}` : '';
     S.schedSeq = S.schedSeq && typeof S.schedSeq === 'object' ? S.schedSeq : {};
     const reqId = (S.schedSeq[mode] || 0) + 1;
     S.schedSeq[mode] = reqId;
+    if (mode === 'teacher') {
+        const keyNow = `${grp}|${tQuery.toLowerCase()}`;
+        if (ctTeacherSchedKey !== keyNow) {
+            clearTimeout(ctTeacherSchedTimer);
+            ctTeacherSchedPolls = 0;
+            ctTeacherSchedKey = keyNow;
+        }
+    }
+    S.scheduleLoading = S.scheduleLoading || {};
+    S.scheduleErrors = S.scheduleErrors || {};
+    if (mode !== 'session') S.scheduleLoading[mode] = true;
 
     try {
         const url = `/schedule?group=${encodeURIComponent(grp)}&mode=${encodeURIComponent(mode)}&date=${encodeURIComponent(dateParam)}${teacherParam}`;
         const response = await fetch(url);
-        if (!response.ok) throw new Error('Локальный /schedule недоступен');
-        const data = await response.json();
-        if (reqId !== S.schedSeq[mode]) return;
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+            throw new Error((data && data.error) || 'Не удалось загрузить расписание. Попробуйте позже.');
+        }
+        if (reqId !== S.schedSeq[mode] || !data) return;
         const groupChanged = mode === 'study' && grp !== S.group;
 
         if (Array.isArray(data.teachers) && data.teachers.length) {
@@ -1262,9 +1277,9 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
                 S.remoteSessionDays = {};
                 S.remoteTeacherDays = {};
             }
-            if (mode === 'session') S.remoteSessionDays = { ...S.remoteSessionDays, ...data.days };
-            else if (mode === 'teacher') S.remoteTeacherDays = { ...S.remoteTeacherDays, ...data.days };
-            else S.remoteStudyDays = { ...S.remoteStudyDays, ...data.days };
+            if (mode === 'session') S.remoteSessionDays = { ...data.days };
+            else if (mode === 'teacher') S.remoteTeacherDays = { ...data.days };
+            else S.remoteStudyDays = { ...data.days };
             S.scheduleMeta = S.scheduleMeta || {};
             S.scheduleMeta[mode] = {
                 from: data.from || dateParam,
@@ -1272,15 +1287,39 @@ async function loadSchedule(group, mode = S.calMode, startDateStr = '', teacherO
                 group: data.group || grp
             };
         }
+        S.scheduleLoading[mode] = !!data.loading;
+        S.scheduleErrors[mode] = data.error ? String(data.error) : '';
         if (mode === 'session') S.sessionLoading = false;
         if (mode === 'study') {
             S.ev = S.ev.filter(e => e.k === 'own');
             if (groupChanged) loadBaseSchedule(grp);
         }
+        if (mode === 'teacher' && data.loading && !data.error && ctTeacherSchedPolls < 20) {
+            ctTeacherSchedPolls += 1;
+            clearTimeout(ctTeacherSchedTimer);
+            ctTeacherSchedTimer = setTimeout(() => {
+                if (S.calMode === 'teacher' && (S.selectedTeacher || S.teacherInput || '').trim() === tQuery) {
+                    loadSchedule(S.group, 'teacher', dateParam, tQuery);
+                }
+            }, 5000);
+        }
         if (grp && mode !== 'teacher') S.group = grp;
+        const keepTeacherFocus = document.activeElement && document.activeElement.id === 'teacher-input';
         render();
+        if (keepTeacherFocus) {
+            const ti = document.getElementById('teacher-input');
+            if (ti) {
+                ti.focus();
+                const len = ti.value.length;
+                ti.setSelectionRange(len, len);
+            }
+        }
         return;
-    } catch (_) {
+    } catch (err) {
+        if (reqId !== S.schedSeq[mode]) return;
+        S.scheduleLoading[mode] = false;
+        const msg = err && err.message ? String(err.message) : '';
+        S.scheduleErrors[mode] = msg || 'Не удалось загрузить расписание. Попробуйте позже.';
         if (mode === 'session') S.sessionLoading = false;
     }
 
@@ -3668,7 +3707,7 @@ async function loadReviewsData() {
         }
     }
     clearTimeout(ctRevPollTimer);
-    if (S.revTeachersLoading && S.tab === 'reviews' && ctRevPollCount < 10) {
+    if (S.revTeachersLoading && S.tab === 'reviews' && ctRevPollCount < 15) {
         ctRevPollCount += 1;
         ctRevPollTimer = setTimeout(() => {
             if (S.tab === 'reviews' && S.revTeachersLoading) loadReviewsData();
@@ -3893,6 +3932,18 @@ const V = {
         const travelTotal = minsWay + (w ? w.res : 10);
         const pairMins = fp ? Math.max(45, mins(fp.e) - mins(fp.s)) : 90;
         const tSuggestions = filteredTeachers();
+        const teacherQueryNow = (S.selectedTeacher || S.teacherInput || '').trim();
+        const curErr = (S.scheduleErrors && S.scheduleErrors[S.calMode]) || '';
+        const teacherEmptyMsg = !teacherQueryNow
+            ? 'Выберите преподавателя выше, чтобы увидеть его занятия.'
+            : curErr
+                ? curErr
+                : (S.scheduleLoading && S.scheduleLoading.teacher)
+                    ? 'Загружаем занятия преподавателя…'
+                    : 'В этот день занятий у преподавателя нет.';
+        const studyEmptyMsg = curErr && S.calMode === 'study'
+            ? curErr
+            : 'В этот день занятий и событий нет.';
 
         return `<div class="page-head">
  <div>
@@ -3976,7 +4027,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         <i class="p" style="flex:${pairMins}">${S.calMode === 'session' ? 'Экзамен' : '1-е занятие'} · ${esc(fp.s)}</i>
       </div>
     </div>` : ''}
-    <ul style="margin-top:10px">${totalDay ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') + dayDeadlines.map(deadlineEventHtml).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? 'На этот день экзамены и зачёты не назначены.' : S.calMode === 'teacher' ? 'Выберите преподавателя выше, чтобы увидеть его занятия.' : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : 'В этот день занятий и событий нет.'}</li>`}</ul>
+    <ul style="margin-top:10px">${totalDay ? list.map(x => evH(x, x.k === 'pair' && (!isToday || x === first))).join('') + dayDeadlines.map(deadlineEventHtml).join('') : `<li class="mu cal-empty">${S.calMode === 'session' ? (curErr || 'На этот день экзамены и зачёты не назначены.') : S.calMode === 'teacher' ? teacherEmptyMsg : S.calMode === 'uni' ? (S.uniLoaded ? 'В этот день внеучебных мероприятий нет.' : 'Загружаем внеучебные мероприятия Мосполитеха…') : studyEmptyMsg}</li>`}</ul>
   </div>
 </div>`;
     },
@@ -4771,7 +4822,8 @@ const A = {
     'pick-date'(v) {
         S.selectedDayNum = +v;
         render();
-        if ((S.group || S.calMode === 'teacher') && S.calMode !== 'uni') {
+        const err = S.scheduleErrors && S.scheduleErrors[S.calMode];
+        if (err && (S.group || S.calMode === 'teacher') && S.calMode !== 'uni') {
             loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, S.selectedDayNum));
         }
     },
@@ -4781,13 +4833,18 @@ const A = {
             S.monthIdx = n;
             S.selectedDayNum = 1;
             render();
-            if ((S.group || S.calMode === 'teacher') && S.calMode !== 'uni') {
+            const err = S.scheduleErrors && S.scheduleErrors[S.calMode];
+            if (err && (S.group || S.calMode === 'teacher') && S.calMode !== 'uni') {
                 loadSchedule(S.group, S.calMode, formatDateIso(S.monthIdx, S.selectedDayNum));
             }
         }
     },
     'cal-mode'(v) {
         S.calMode = v;
+        if (v !== 'teacher') {
+            clearTimeout(ctTeacherInputTimer);
+            clearTimeout(ctTeacherSchedTimer);
+        }
         if (v === 'teacher' && !S.knownTeachers.length) {
             fetchTeachersCatalog();
         }
@@ -4795,8 +4852,20 @@ const A = {
             S.sessionLoading = true;
         }
         render();
-        if (v !== 'uni' && (S.group || v === 'teacher')) {
-            loadSchedule(S.group, v, formatDateIso(S.monthIdx, S.selectedDayNum));
+        if (v === 'teacher') {
+            const tq = (S.selectedTeacher || S.teacherInput || '').trim();
+            if (tq) {
+                clearTimeout(ctTeacherSchedTimer);
+                ctTeacherSchedPolls = 0;
+                ctTeacherSchedKey = '';
+                loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, S.selectedDayNum), tq);
+            }
+        } else if (v === 'study' || v === 'session') {
+            const loaded = Object.keys((v === 'session' ? S.remoteSessionDays : S.remoteStudyDays) || {}).length;
+            const err = S.scheduleErrors && S.scheduleErrors[v];
+            if (!loaded || err) {
+                loadSchedule(S.group, v, formatDateIso(S.monthIdx, S.selectedDayNum));
+            }
         }
     },
     'att-mark'(v) {
@@ -4846,6 +4915,10 @@ const A = {
         S.selectedTeacher = v;
         S.teacherInput = v;
         S.showTeacherSuggest = false;
+        clearTimeout(ctTeacherInputTimer);
+        clearTimeout(ctTeacherSchedTimer);
+        ctTeacherSchedPolls = 0;
+        ctTeacherSchedKey = '';
         render();
         loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, S.selectedDayNum), v);
     },
@@ -5576,6 +5649,18 @@ document.addEventListener('input', e => {
             freshTeacher.focus();
             const len = freshTeacher.value.length;
             freshTeacher.setSelectionRange(len, len);
+        }
+        clearTimeout(ctTeacherInputTimer);
+        const tq = S.teacherInput.trim();
+        if (S.calMode === 'teacher' && tq.length >= 3) {
+            ctTeacherInputTimer = setTimeout(() => {
+                if (S.calMode === 'teacher' && (S.teacherInput || '').trim() === tq) {
+                    clearTimeout(ctTeacherSchedTimer);
+                    ctTeacherSchedPolls = 0;
+                    ctTeacherSchedKey = '';
+                    loadSchedule(S.group, 'teacher', formatDateIso(S.monthIdx, S.selectedDayNum), tq);
+                }
+            }, 650);
         }
     }
 });

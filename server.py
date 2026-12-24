@@ -11,7 +11,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from flask import Flask, request, jsonify
@@ -40,13 +40,20 @@ _CACHE = {
     "seen_teachers": {},
     "teacher_groups": {},
     "teacher_scan": "idle",
+    "teacher_payload": {},
     "schedule": {},
 }
+_TEACHER_LOCK = threading.Lock()
+_TEACHER_SCAN_MAX_AGE = 12 * 3600
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=20)
     conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA busy_timeout = 20000")
+    except sqlite3.OperationalError:
+        pass
     return conn
 
 
@@ -114,10 +121,58 @@ def init_db():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_teacher_reviews_key ON teacher_reviews (teacher_key)"
         )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS teacher_groups_index (
+                teacher_key TEXT NOT NULL,
+                teacher_full TEXT NOT NULL,
+                teacher_short TEXT NOT NULL DEFAULT '',
+                group_code TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (teacher_key, group_code)
+            )
+            """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """)
         conn.commit()
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError:
+            pass
 
 
 init_db()
+
+
+def _load_teacher_index():
+    try:
+        conn = get_db()
+        rows = conn.execute(
+            "SELECT teacher_full, teacher_short, group_code FROM teacher_groups_index"
+        ).fetchall()
+        meta = conn.execute(
+            "SELECT value FROM app_meta WHERE key = 'teacher_scan_at'"
+        ).fetchone()
+        conn.close()
+    except Exception as exc:
+        print(f"!!! ОШИБКА загрузки индекса преподавателей: {exc}")
+        return
+    with _TEACHER_LOCK:
+        for row in rows:
+            full = row["teacher_full"]
+            short = row["teacher_short"] or shorten_fio(full)
+            _CACHE["seen_teachers"][full] = short
+            _CACHE["teacher_groups"].setdefault(full, set()).add(row["group_code"])
+    if rows and meta:
+        try:
+            fresh = time.time() - float(meta["value"]) < _TEACHER_SCAN_MAX_AGE
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            _CACHE["teacher_scan"] = "done"
 
 
 @app.after_request
@@ -149,6 +204,9 @@ def shorten_fio(full_name: str) -> str:
     surname = parts[0]
     initials = "".join(f"{p[0].upper()}." for p in parts[1:3] if p)
     return f"{surname} {initials}".strip()
+
+
+_load_teacher_index()
 
 
 def _parse_date(date_str):
@@ -242,15 +300,56 @@ def _fetch_all_groups():
     return _CACHE["groups"]
 
 
-def _register_schedule_teachers(raw_schedule, group=None):
+def _persist_teacher_pairs(pairs, scan_at=None):
+    if not pairs and scan_at is None:
+        return
+    now_iso = datetime.utcnow().isoformat(timespec="seconds") + "Z"
     try:
-        for item in _extract_teachers_from_schedule(raw_schedule):
+        with get_db() as conn:
+            if pairs:
+                conn.executemany(
+                    """
+                    INSERT INTO teacher_groups_index
+                        (teacher_key, teacher_full, teacher_short, group_code, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(teacher_key, group_code) DO UPDATE SET
+                        teacher_full = excluded.teacher_full,
+                        teacher_short = excluded.teacher_short,
+                        updated_at = excluded.updated_at
+                    """,
+                    pairs,
+                )
+            if scan_at is not None:
+                conn.execute(
+                    """
+                    INSERT INTO app_meta (key, value) VALUES ('teacher_scan_at', ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                    """,
+                    (str(scan_at),),
+                )
+            conn.commit()
+    except Exception as exc:
+        print(f"!!! ОШИБКА сохранения индекса преподавателей: {exc}")
+
+
+def _register_schedule_teachers(raw_schedule, group=None, persist=True):
+    try:
+        items = _extract_teachers_from_schedule(raw_schedule)
+    except Exception:
+        return []
+    pairs = []
+    now_iso = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+    with _TEACHER_LOCK:
+        for item in items:
             full = item["full"]
-            _CACHE["seen_teachers"][full] = item["short"]
+            short = item["short"]
+            _CACHE["seen_teachers"][full] = short
             if group:
                 _CACHE["teacher_groups"].setdefault(full, set()).add(group)
-    except Exception:
-        pass
+                pairs.append((full.lower(), full, short, group, now_iso))
+    if pairs and persist:
+        _persist_teacher_pairs(pairs)
+    return pairs
 
 
 def _teacher_scan_worker():
@@ -261,12 +360,40 @@ def _teacher_scan_worker():
             return group, None
 
     groups = list(_fetch_all_groups())
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        for group, raw in pool.map(fetch_one, groups):
-            if raw:
-                _CACHE["schedule"][(group, False)] = raw
-                _register_schedule_teachers(raw, group)
-    _CACHE["teacher_scan"] = "done"
+    success = 0
+    pending_pairs = []
+    try:
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            pending = set()
+            idx = 0
+            while idx < len(groups) or pending:
+                while idx < len(groups) and len(pending) < 24:
+                    pending.add(pool.submit(fetch_one, groups[idx]))
+                    idx += 1
+                done = next(as_completed(pending))
+                pending.remove(done)
+                try:
+                    group, raw = done.result()
+                except Exception:
+                    continue
+                if not raw:
+                    continue
+                success += 1
+                pending_pairs.extend(
+                    _register_schedule_teachers(raw, group, persist=False)
+                )
+                if len(pending_pairs) >= 500:
+                    _persist_teacher_pairs(pending_pairs)
+                    pending_pairs = []
+        _persist_teacher_pairs(pending_pairs)
+        if success:
+            if success >= max(1, int(len(groups) * 0.6)):
+                _persist_teacher_pairs([], scan_at=time.time())
+            print(f"Индекс преподавателей обновлён: {success}/{len(groups)} групп")
+    finally:
+        with _TEACHER_LOCK:
+            _CACHE["teacher_payload"].clear()
+        _CACHE["teacher_scan"] = "done" if success else "idle"
 
 
 def _ensure_teacher_scan():
@@ -276,7 +403,7 @@ def _ensure_teacher_scan():
 
 
 def _fetch_all_teachers():
-    if api is not None:
+    if api is not None and not _CACHE["seen_teachers"]:
         for method_name in ("get_teachers", "teachers", "get_all_teachers", "get_staff"):
             fn = getattr(api, method_name, None)
             if not callable(fn):
@@ -297,21 +424,25 @@ def _fetch_all_teachers():
                         else:
                             full = ""
                         if full:
-                            _CACHE["seen_teachers"][full] = shorten_fio(full)
+                            with _TEACHER_LOCK:
+                                _CACHE["seen_teachers"][full] = shorten_fio(full)
                 elif isinstance(res, dict):
                     for k, v in res.items():
                         full = (
                             v.get("name") if isinstance(v, dict) else str(v or k)
                         ).strip()
                         if full:
-                            _CACHE["seen_teachers"][full] = shorten_fio(full)
+                            with _TEACHER_LOCK:
+                                _CACHE["seen_teachers"][full] = shorten_fio(full)
             except Exception:
                 pass
 
     _ensure_teacher_scan()
+    with _TEACHER_LOCK:
+        snapshot = list(_CACHE["seen_teachers"].items())
     return [
         {"full": k, "short": v}
-        for k, v in sorted(_CACHE["seen_teachers"].items(), key=lambda x: x[1])
+        for k, v in sorted(snapshot, key=lambda x: x[1])
     ]
 
 
@@ -324,6 +455,8 @@ def _get_group_schedule(group, is_session=False):
     for attempt in range(2):
         try:
             raw = api.get_schedule(group=group, is_session=is_session)
+            while len(_CACHE["schedule"]) >= 120:
+                _CACHE["schedule"].pop(next(iter(_CACHE["schedule"])))
             _CACHE["schedule"][key] = raw
             _register_schedule_teachers(raw, group)
             return raw
@@ -334,15 +467,46 @@ def _get_group_schedule(group, is_session=False):
     raise last_exc
 
 
+def _norm_teacher(value):
+    return re.sub(
+        r"\s+", " ", str(value or "").replace("ё", "е").replace("Ё", "Е")
+    ).strip().lower()
+
+
+def _teacher_matches(full, short, query):
+    q = _norm_teacher(query)
+    if not q:
+        return True
+    full_n = _norm_teacher(full)
+    short_n = _norm_teacher(short)
+    if q in full_n or q in short_n or short_n in q:
+        return True
+    q_short = _norm_teacher(shorten_fio(query))
+    if q_short and (q_short in short_n or short_n.startswith(q_short) or q_short in full_n):
+        return True
+    q_surname = q.split(" ")[0]
+    if len(q_surname) >= 3 and short_n.startswith(q_surname):
+        q_initials = "".join(part[0] for part in q.split(" ")[1:] if part)
+        if not q_initials:
+            return True
+        s_initials = "".join(ch for ch in short_n[len(q_surname):] if ch.isalpha())
+        if s_initials.startswith(q_initials[: len(s_initials)]):
+            return True
+    return False
+
+
 def _teacher_groups_for(query):
-    q = (query or "").strip().lower()
+    q = (query or "").strip()
     if not q:
         return []
-    q_short = shorten_fio(query).lower()
+    with _TEACHER_LOCK:
+        snapshot = [
+            (full, _CACHE["seen_teachers"].get(full, ""), set(gs))
+            for full, gs in _CACHE["teacher_groups"].items()
+        ]
     groups = set()
-    for full, gs in _CACHE["teacher_groups"].items():
-        short = _CACHE["seen_teachers"].get(full, "").lower()
-        if q in full.lower() or q in short or q_short in short:
+    for full, short, gs in snapshot:
+        if _teacher_matches(full, short, q):
             groups |= gs
     return sorted(groups)
 
@@ -729,7 +893,7 @@ def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
     day_data = sch.get_day(date_dot)
     slots = []
     seen = set()
-    t_query = (teacher_filter or "").strip().lower()
+    t_query = (teacher_filter or "").strip()
 
     for lesson_item in day_data.get("day", []):
         subject = lesson_item.get("subject")
@@ -742,7 +906,7 @@ def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
         short_t_names = [shorten_fio(n) for n in raw_t_names]
 
         if t_query and not any(
-            t_query in full.lower() or t_query in short.lower()
+            _teacher_matches(full, short, t_query)
             for full, short in zip(raw_t_names, short_t_names)
         ):
             continue
@@ -782,36 +946,44 @@ def _extract_lessons_for_date(sch, target_date, teacher_filter=""):
     return slots
 
 
-def _build_range_days(raw_schedule, mode, start_date, teacher_filter=""):
+def _build_range_days(raw_schedule, mode, start_date=None, teacher_filter=""):
     sch = Schedule(raw_schedule)
     dates_bounds = raw_schedule.get("dates") or []
     sched_teachers = _extract_teachers_from_schedule(raw_schedule)
 
-    end_date = start_date + timedelta(days=90)
+    range_start = None
+    range_end = None
     if len(dates_bounds) == 2:
         try:
-            parsed_end = datetime.strptime(dates_bounds[1], "%d.%m.%Y").date()
-            if parsed_end > start_date:
-                end_date = parsed_end
+            range_start = datetime.strptime(dates_bounds[0], "%d.%m.%Y").date()
+            range_end = datetime.strptime(dates_bounds[1], "%d.%m.%Y").date()
         except ValueError:
-            pass
-
-    max_horizon = start_date + timedelta(days=180)
-    if end_date > max_horizon:
-        end_date = max_horizon
+            range_start = None
+            range_end = None
+    if range_start is None or range_end is None:
+        range_start = start_date or datetime.now().date()
+        range_end = range_start + timedelta(days=120)
+    if range_end < range_start:
+        range_start, range_end = range_end, range_start
+    max_end = range_start + timedelta(days=370)
+    if range_end > max_end:
+        range_end = max_end
 
     days_map = {}
-    cursor = start_date
-    while cursor <= end_date:
+    cursor = range_start
+    while cursor <= range_end:
         iso_key = cursor.isoformat()
-        lessons = _extract_lessons_for_date(sch, cursor, teacher_filter=teacher_filter)
+        try:
+            lessons = _extract_lessons_for_date(sch, cursor, teacher_filter=teacher_filter)
+        except Exception:
+            lessons = []
         if lessons:
             days_map[iso_key] = lessons
         cursor += timedelta(days=1)
 
     grid = [[] for _ in range(7)]
     for idx in range(7):
-        d = start_date + timedelta(days=idx)
+        d = range_start + timedelta(days=idx)
         for item in days_map.get(d.isoformat(), []):
             grid[idx].append([item])
 
@@ -820,185 +992,116 @@ def _build_range_days(raw_schedule, mode, start_date, teacher_filter=""):
         "mode": mode,
         "is_session": mode == "session",
         "teachers": sched_teachers,
-        "from": start_date.isoformat(),
-        "to": end_date.isoformat(),
+        "from": range_start.isoformat(),
+        "to": range_end.isoformat(),
         "days": days_map,
         "grid": grid,
     }
 
 
-def _fetch_teacher_global_schedule(teacher_query: str):
-    for method_name in (
-        "get_teacher_schedule",
-        "get_schedule_by_teacher",
-        "teacher_schedule",
-    ):
-        fn = getattr(api, method_name, None)
-        if callable(fn):
-            try:
-                return fn(teacher_query)
-            except Exception:
-                pass
-    try:
-        return api.get_schedule(teacher=teacher_query)
-    except Exception:
-        return None
-
-
-def _fallback_payload(group, mode, start_date, teacher_filter=""):
-    end_date = start_date + timedelta(days=60)
-    days_map = {}
-    sample_teachers = ["Иванов А.С.", "Смирнова Е.В.", "Соколов Д.И."]
-    cursor = start_date
-    while cursor <= end_date:
-        wd = cursor.weekday()
-        iso_key = cursor.isoformat()
-        if mode == "session":
-            if wd == 1:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Экзамен · Математический анализ · {sample_teachers[0]}",
-                        "type": "Exam",
-                        "time": "10:00-12:00",
-                        "audience": ["305"],
-                        "teachers": [sample_teachers[0]],
-                    }
-                ]
-            elif wd == 4:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Зачёт · Программирование · {sample_teachers[1]}",
-                        "type": "Test",
-                        "time": "11:00-12:30",
-                        "audience": ["412"],
-                        "teachers": [sample_teachers[1]],
-                    }
-                ]
-        elif mode == "teacher":
-            chosen_teacher = (
-                shorten_fio(teacher_filter) if teacher_filter else sample_teachers[0]
-            )
-            if wd == 0:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Математический анализ (Лекция) · {chosen_teacher} · гр. 261-331, 261-332",
-                        "type": "Lecture",
-                        "time": "09:00-10:30",
-                        "audience": ["А-201"],
-                        "teachers": [chosen_teacher],
-                    },
-                    {
-                        "subject": f"Математический анализ (Практика) · {chosen_teacher} · гр. 261-333",
-                        "type": "Practice",
-                        "time": "10:40-12:10",
-                        "audience": ["305"],
-                        "teachers": [chosen_teacher],
-                    },
-                ]
-            elif wd == 2:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Высшая математика · {chosen_teacher} · гр. 251-321",
-                        "type": "Practice",
-                        "time": "12:20-13:50",
-                        "audience": ["Н-404"],
-                        "teachers": [chosen_teacher],
-                    }
-                ]
-            elif wd == 4:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Консультация · {chosen_teacher} · все потоки",
-                        "type": "Consultation",
-                        "time": "14:00-15:30",
-                        "audience": ["305"],
-                        "teachers": [chosen_teacher],
-                    }
-                ]
-        else:
-            if wd == 0:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Программирование · {sample_teachers[1]}",
-                        "type": "Practice",
-                        "time": "10:40-12:10",
-                        "audience": ["412"],
-                        "teachers": [sample_teachers[1]],
-                    }
-                ]
-            elif wd == 1:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Математический анализ · {sample_teachers[0]}",
-                        "type": "Lecture",
-                        "time": "09:00-10:30",
-                        "audience": ["305"],
-                        "teachers": [sample_teachers[0]],
-                    },
-                    {
-                        "subject": f"Введение в проектную деятельность · {sample_teachers[2]}",
-                        "type": "Practice",
-                        "time": "10:40-12:10",
-                        "audience": ["508"],
-                        "teachers": [sample_teachers[2]],
-                    },
-                ]
-            elif wd == 2:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Математический анализ · {sample_teachers[0]}",
-                        "type": "Practice",
-                        "time": "12:20-13:50",
-                        "audience": ["305"],
-                        "teachers": [sample_teachers[0]],
-                    }
-                ]
-            elif wd == 3:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Математический анализ · {sample_teachers[0]}",
-                        "type": "Lecture",
-                        "time": "09:00-10:30",
-                        "audience": ["305"],
-                        "teachers": [sample_teachers[0]],
-                    },
-                    {
-                        "subject": f"Программирование · {sample_teachers[1]}",
-                        "type": "Practice",
-                        "time": "10:40-12:10",
-                        "audience": ["412"],
-                        "teachers": [sample_teachers[1]],
-                    },
-                ]
-            elif wd == 4:
-                days_map[iso_key] = [
-                    {
-                        "subject": f"Офисные приложения · {sample_teachers[2]}",
-                        "type": "Practice",
-                        "time": "10:40-12:10",
-                        "audience": ["301"],
-                        "teachers": [sample_teachers[2]],
-                    }
-                ]
-        cursor += timedelta(days=1)
-
-    grid = [[] for _ in range(7)]
-    for idx in range(7):
-        d = start_date + timedelta(days=idx)
-        for item in days_map.get(d.isoformat(), []):
-            grid[idx].append([item])
-
+def _empty_schedule_payload(group, mode, start_date, error=""):
+    start = start_date or datetime.now().date()
     return {
+        "ok": not error,
         "group": group,
         "mode": mode,
         "is_session": mode == "session",
-        "teachers": [{"full": t, "short": t} for t in sample_teachers],
-        "from": start_date.isoformat(),
-        "to": end_date.isoformat(),
-        "days": days_map,
-        "grid": grid,
-        "fallback": True,
+        "teachers": [],
+        "from": start.isoformat(),
+        "to": start.isoformat(),
+        "days": {},
+        "grid": [[] for _ in range(7)],
+        "error": error,
     }
+
+
+def _build_teacher_merged_payload(teacher_query, groups, start_date):
+    groups_key = tuple(sorted(groups))
+    cache_key = (_norm_teacher(teacher_query), groups_key)
+    cached = _CACHE["teacher_payload"].get(cache_key)
+    if cached and time.time() - cached[0] < 300:
+        return cached[1]
+
+    def fetch_one(group):
+        for attempt in range(2):
+            try:
+                raw = api.get_schedule(group=group, is_session=False)
+                _register_schedule_teachers(raw, group, persist=False)
+                return group, _build_range_days(
+                    raw, "teacher", start_date, teacher_filter=teacher_query
+                )
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.5)
+        return group, None
+
+    fetched = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(groups)))) as pool:
+        pending = set()
+        idx = 0
+        while idx < len(groups_key) or pending:
+            while idx < len(groups_key) and len(pending) < 16:
+                pending.add(pool.submit(fetch_one, groups_key[idx]))
+                idx += 1
+            done = next(as_completed(pending))
+            pending.remove(done)
+            fetched.append(done.result())
+
+    merged = {}
+    from_iso = ""
+    to_iso = ""
+    for group, part in fetched:
+        if not part:
+            continue
+        if part["from"] and (not from_iso or part["from"] < from_iso):
+            from_iso = part["from"]
+        if part["to"] and (not to_iso or part["to"] > to_iso):
+            to_iso = part["to"]
+        for iso_key, items in part["days"].items():
+            bucket = merged.setdefault(iso_key, {})
+            for item in items:
+                key = (
+                    item.get("subject", ""),
+                    item.get("time", ""),
+                    item.get("type", ""),
+                    tuple(item.get("audience") or []),
+                    tuple(item.get("teachers") or []),
+                    item.get("link", ""),
+                    item.get("location", ""),
+                )
+                entry = bucket.get(key)
+                if entry is None:
+                    bucket[key] = {"item": dict(item), "groups": {group}}
+                else:
+                    entry["groups"].add(group)
+
+    days_map = {}
+    for iso_key, bucket in merged.items():
+        day_items = []
+        for entry in bucket.values():
+            item = entry["item"]
+            gl = sorted(entry["groups"])
+            if gl and "гр." not in item.get("subject", ""):
+                item["subject"] = f"{item['subject']} · гр. {', '.join(gl)}"
+            day_items.append(item)
+        day_items.sort(key=lambda x: x.get("time", ""))
+        days_map[iso_key] = day_items
+
+    start = start_date or datetime.now().date()
+    payload = {
+        "group": "",
+        "mode": "teacher",
+        "is_session": False,
+        "teachers": [],
+        "from": from_iso or start.isoformat(),
+        "to": to_iso or start.isoformat(),
+        "days": days_map,
+        "grid": [[] for _ in range(7)],
+    }
+    if len(_CACHE["teacher_payload"]) >= 20:
+        _CACHE["teacher_payload"].clear()
+    _CACHE["teacher_payload"][cache_key] = (time.time(), payload)
+    return payload
 
 
 _UNI_MONTHS = {
@@ -1400,68 +1503,56 @@ def get_schedule():
 
     try:
         if mode == "teacher":
-            global_raw = (
-                _fetch_teacher_global_schedule(teacher_query) if teacher_query else None
-            )
-            if global_raw:
-                payload = _build_range_days(
-                    global_raw, "teacher", start_date, teacher_filter=""
+            if not teacher_query:
+                payload = _empty_schedule_payload("", "teacher", start_date)
+                payload["loading"] = _CACHE["teacher_scan"] != "done"
+                return jsonify(payload)
+
+            groups = _teacher_groups_for(teacher_query)
+            if not groups:
+                try:
+                    _get_group_schedule(lookup_target, False)
+                except Exception:
+                    pass
+                groups = _teacher_groups_for(teacher_query)
+
+            _ensure_teacher_scan()
+            if not groups:
+                payload = _empty_schedule_payload("", "teacher", start_date)
+                payload["loading"] = _CACHE["teacher_scan"] != "done"
+                payload["error"] = (
+                    ""
+                    if payload["loading"]
+                    else "Преподаватель не найден в расписании"
                 )
                 return jsonify(payload)
 
-            all_groups = _fetch_all_groups()
-            scan_groups = _teacher_groups_for(teacher_query)
-            if not scan_groups:
-                _ensure_teacher_scan()
-                scan_groups = list(dict.fromkeys([lookup_target] + all_groups[:15]))
-            merged_days = {}
-            for g in scan_groups:
-                try:
-                    raw_g = _get_group_schedule(g, False)
-                    part = _build_range_days(
-                        raw_g, "teacher", start_date, teacher_filter=teacher_query
-                    )
-                    for iso_k, items in part["days"].items():
-                        for it in items:
-                            it_copy = dict(it)
-                            if g not in it_copy["subject"]:
-                                it_copy["subject"] = f"{it_copy['subject']} · гр. {g}"
-                            merged_days.setdefault(iso_k, []).append(it_copy)
-                except Exception:
-                    continue
+            payload = dict(_build_teacher_merged_payload(teacher_query, groups, start_date))
+            payload["loading"] = _CACHE["teacher_scan"] != "done"
+            payload["error"] = ""
+            return jsonify(payload)
 
-            if merged_days:
-                return jsonify(
-                    {
-                        "group": "",
-                        "mode": "teacher",
-                        "is_session": False,
-                        "teachers": _fetch_all_teachers(),
-                        "from": start_date.isoformat(),
-                        "to": (start_date + timedelta(days=90)).isoformat(),
-                        "days": merged_days,
-                        "grid": [[] for _ in range(7)],
-                    }
-                )
-            return jsonify(
-                _fallback_payload(
-                    "", "teacher", start_date, teacher_filter=teacher_query
-                )
-            )
-
+        payload_cache = _CACHE.setdefault("group_payload", {})
+        cache_key = (lookup_target, mode)
+        cached_payload = payload_cache.get(cache_key)
+        if cached_payload is not None:
+            return jsonify(cached_payload)
         raw_schedule = _get_group_schedule(lookup_target, is_session)
         payload = _build_range_days(raw_schedule, mode, start_date, teacher_filter="")
+        if len(payload_cache) >= 40:
+            payload_cache.clear()
+        payload_cache[cache_key] = payload
         return jsonify(payload)
     except Exception as e:
         print(f"!!! ОШИБКА API расписания: {e}")
-        return jsonify(
-            _fallback_payload(
-                lookup_target,
-                mode,
-                start_date,
-                teacher_filter=teacher_query if mode == "teacher" else "",
-            )
+        payload = _empty_schedule_payload(
+            lookup_target,
+            mode,
+            start_date,
+            error="Не удалось загрузить расписание Мосполитеха. Попробуйте позже.",
         )
+        payload["loading"] = False
+        return jsonify(payload), 502
 
 
 _SDO_MONTHS_RU = [
@@ -2001,6 +2092,10 @@ def sdo_parse():
         return jsonify({"ok": True, "rows": rows, "count": len(rows)})
     except Exception as e:
         return jsonify({"ok": False, "error": f"Ошибка разбора: {e}"}), 400
+
+
+if api is not None and os.environ.get("CAMPUSTIME_NO_SCAN") != "1":
+    _ensure_teacher_scan()
 
 
 if __name__ == "__main__":
