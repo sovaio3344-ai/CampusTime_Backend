@@ -12868,8 +12868,7 @@ html:has(#auth:not([hidden])) body {
 
 .mentor-checklist,
 .mentor-upcoming,
-.mentor-subj-tasks,
-.mentor-questions {
+.mentor-subj-tasks {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -13009,20 +13008,6 @@ html:has(#auth:not([hidden])) body {
     line-height: 1.45;
 }
 
-.mentor-q-list {
-    margin: 0;
-    padding: 0 0 0 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    color: color-mix(in srgb, var(--tx) 86%, var(--mu));
-    font-size: 13px;
-    line-height: 1.45;
-}
-
-.mentor-q-list li::marker {
-    color: var(--acc2);
-}
 
 @media (max-width: 768px) {
     .mentor-next-class {

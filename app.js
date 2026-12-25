@@ -2456,17 +2456,6 @@ function mentorTypeShort(ty) {
     return s;
 }
 
-function mentorSubjectQuestions(subject) {
-    const ty = String(subject && subject.next && subject.next.ty || '').toLowerCase();
-    const qs = [];
-    if (/лаб/.test(ty)) qs.push('Какие требования к отчёту и когда защита?', 'Что нужно принести на лабу?', 'Можно ли доделать работу дома?');
-    else if (/практ|семинар|упражн/.test(ty)) qs.push('Что будет на следующей паре?', 'Как учитывается домашнее задание?', 'Какие темы лучше повторить заранее?');
-    else if (/лекц/.test(ty)) qs.push('Будет ли эта тема на аттестации?', 'Где брать материалы и конспект?', 'Что почитать дополнительно?');
-    else if (/экзам|зачет|зачёт|аттестац/.test(ty)) qs.push('Какие темы обязательны для допуска?', 'Какая структура билета или задания?', 'Как учитываются лабы и посещение?');
-    qs.push('Что нужно сдать до конца семестра?');
-    return qs;
-}
-
 function mentorSearchSubjects(q, list) {
     const arr = Array.isArray(list) ? list : mentorSubjects();
     const norm = mentorNorm(q);
@@ -2554,7 +2543,6 @@ function mentorSubjectAnswer(subjectKey) {
         lines.push('', 'Активных задач по предмету нет.');
     }
     lines.push('', `Чек-лист подготовки (${prep.done}/${prep.total}):`, ...prep.items.map(it => `- ${it.done ? '✓' : '○'} ${it.label}`));
-    lines.push('', 'О чём спросить преподавателя:', ...mentorSubjectQuestions(subject).slice(0, 3).map(q => `- ${q}`));
     lines.push('', 'Карточка предмета открыта ниже, в блоке «Предметы группы».');
     return lines.join('\n');
 }
@@ -2656,7 +2644,7 @@ function buildLocalMentorAnswer(q) {
     if (strongSubject) return mentorSubjectAnswer(hits[0].subject.key);
 
     if (/^(привет|здравствуй|доброе утро|добрый день|добрый вечер|хай|ку|hello|hi)(?:\s|$)/.test(norm)) {
-        return 'Привет! Я наставник CampusTime. Разбираю расписание и задачи, подсказываю по предметам твоей группы: что готовить к следующей паре, какие задачи горят и о чём спросить преподавателя. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
+        return 'Привет! Я наставник CampusTime. Разбираю расписание и задачи, подсказываю по предметам твоей группы: что готовить к следующей паре и какие задачи горят. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
     }
     if (/что ты умеешь|кто ты|что можешь|помощь|команды|как тобой пользоваться/.test(norm)) {
         return 'Я отвечаю по расписанию, дедлайнам, маршруту, подъёму и предметам твоей группы: ближайшая пара, чек-лист подготовки, задачи и вопросы преподавателю. А если подключена нейросеть — отвечу и на свободные вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
@@ -3073,16 +3061,6 @@ function renderMentorHub() {
                     </button>`;
                 }).join('')}</div>`
                 : `<p class="mu mentor-empty-line">Дедлайнов по предмету нет. Если задали работу — добавь её, и она появится здесь с приоритетом и сроком.</p>`}
-          </div>
-
-          <div class="mentor-questions">
-            <div class="mentor-block-head">
-              <span class="kicker">О чём спросить преподавателя</span>
-              <span class="mu">${subj.teachers.length ? esc(subj.teachers[0]) : 'до пары'}</span>
-            </div>
-            <ul class="mentor-q-list">
-              ${mentorSubjectQuestions(subj).map(q => `<li>${esc(q)}</li>`).join('')}
-            </ul>
           </div>
 
           <div class="mentor-guide-actions">
