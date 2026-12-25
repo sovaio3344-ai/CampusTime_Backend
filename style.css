@@ -50,15 +50,15 @@
     color-scheme: dark;
 }
 
-/* Тема «Радио» — графит и тёплый оранжевый, в духе radiomedved.ru */
+/* Тема «Чёрная» — глубокий чёрный и тёплый оранжевый */
 :root[data-theme="radio"] {
-    --bg: #121212;
-    --sf: #181818;
-    --s2: #282828;
+    --bg: #000000;
+    --sf: #0B0B0D;
+    --s2: #17171A;
     --tx: #FFFFFF;
-    --mu: #B3B3B3;
-    --ln: rgba(255, 255, 255, 0.08);
-    --ln-strong: rgba(255, 255, 255, 0.16);
+    --mu: #A6A6AD;
+    --ln: rgba(255, 255, 255, 0.09);
+    --ln-strong: rgba(255, 255, 255, 0.17);
     --blue: #FFA12E;
     --blue-light: rgba(255, 161, 46, 0.16);
     --ok: #4ADE80;
@@ -4563,13 +4563,13 @@ html {
 }
 
 :root[data-theme="radio"] {
-    --bg: #121212;
-    --sf: #181818;
-    --s2: #282828;
+    --bg: #000000;
+    --sf: #0B0B0D;
+    --s2: #17171A;
     --tx: #FFFFFF;
-    --mu: #B3B3B3;
-    --ln: rgba(255, 255, 255, 0.08);
-    --ln-strong: rgba(255, 255, 255, 0.16);
+    --mu: #A6A6AD;
+    --ln: rgba(255, 255, 255, 0.09);
+    --ln-strong: rgba(255, 255, 255, 0.17);
     --acc: #FF8A00;
     --acc2: #FF2D55;
     --rd: #FF8A00;
@@ -6968,14 +6968,14 @@ body.modal-open {
 }
 
 :root[data-theme="radio"] {
-    --bg: #121212;
-    --sf: #181818;
-    --s2: #282828;
+    --bg: #000000;
+    --sf: #0B0B0D;
+    --s2: #17171A;
     --dk: #000000;
     --tx: #FFFFFF;
-    --mu: #B3B3B3;
-    --ln: rgba(255, 255, 255, 0.085);
-    --ln-strong: rgba(255, 255, 255, 0.16);
+    --mu: #A6A6AD;
+    --ln: rgba(255, 255, 255, 0.09);
+    --ln-strong: rgba(255, 255, 255, 0.17);
     --acc: #FF8A00;
     --acc2: #FF2D55;
     --rd: #FF8A00;
@@ -12724,9 +12724,17 @@ html:has(#auth:not([hidden])) body {
 }
 
 /* ==========================================================================
-   Тема «Радио» — финальные переопределения поверх базовой системы
+   Тема «Чёрная» — финальные переопределения поверх базовой системы
    ========================================================================== */
 :root[data-theme="radio"] {
+    --bg: #000000;
+    --sf: #0B0B0D;
+    --s2: #17171A;
+    --tx: #FFFFFF;
+    --mu: #A6A6AD;
+    --ln: rgba(255, 255, 255, 0.09);
+    --ln-strong: rgba(255, 255, 255, 0.17);
+    --dk: #000000;
     --acc2: color-mix(in srgb, var(--acc) 55%, #FF2D55);
     --rd: var(--acc);
     --rd-light: color-mix(in srgb, var(--acc) 14%, transparent);
@@ -13040,5 +13048,224 @@ html:has(#auth:not([hidden])) body {
     opacity: 1;
     color: var(--tx);
     text-decoration: underline;
+}
+
+/* ==========================================================================
+   Кампус.Тайм: бренд, единый блок ИИ-ассистента и диалог из-под строки поиска
+   ========================================================================== */
+.side-brand {
+    padding: 0 10px 10px;
+    margin-top: -12px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--mu);
+}
+
+.ai-box {
+    background: var(--sf);
+    border: 1px solid var(--ln);
+    border-radius: 14px;
+    margin-bottom: 16px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ai-box:focus-within {
+    border-color: color-mix(in srgb, var(--acc) 55%, var(--ln));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 14%, transparent);
+}
+
+.ai-box .ai-command {
+    margin: 0;
+    padding: 7px 8px 4px 14px;
+    border: 0 !important;
+    border-radius: 14px 14px 0 0;
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+}
+
+.ai-box .ai-command:focus-within {
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.ai-box .ai-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 0;
+    padding: 2px 14px 12px;
+    overflow: visible;
+}
+
+.ai-box .chip {
+    background: transparent;
+}
+
+.ai-dialog {
+    display: grid;
+    grid-template-rows: 1fr;
+}
+
+.ai-dialog.opening {
+    animation: ai-dialog-in 0.34s cubic-bezier(0.2, 0.78, 0.2, 1) both;
+}
+
+.ai-dialog-inner {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.ai-dialog-panel {
+    padding: 14px 14px 10px;
+    border-top: 1px solid var(--ln);
+    border-radius: 0 0 14px 14px;
+    background: color-mix(in srgb, var(--s2) 32%, var(--sf));
+}
+
+.ai-dialog-log {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ai-msg {
+    display: flex;
+    min-width: 0;
+    font-size: 13.5px;
+    line-height: 1.55;
+}
+
+.ai-msg.user {
+    justify-content: flex-end;
+}
+
+.ai-msg.user .mentor-msg-body {
+    flex: 0 1 auto;
+    max-width: 86%;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--acc) 24%, var(--ln));
+    border-radius: 12px 12px 4px 12px;
+    background: color-mix(in srgb, var(--acc) 8%, transparent);
+}
+
+.ai-msg.assistant .mentor-msg-body {
+    flex: 1;
+    min-width: 0;
+    padding: 1px 0 1px 12px;
+    border: 0;
+    border-left: 2px solid color-mix(in srgb, var(--acc) 42%, var(--ln));
+    border-radius: 0;
+    background: transparent;
+}
+
+.ai-msg.loading .mentor-msg-body {
+    display: flex;
+    align-items: center;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+.ai-typing {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.ai-typing i {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--mu);
+    animation: ai-typing-bounce 1s infinite ease-in-out;
+}
+
+.ai-typing i:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.ai-typing i:nth-child(3) {
+    animation-delay: 0.3s;
+}
+
+.ai-dialog-foot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+    padding-top: 9px;
+    border-top: 1px solid color-mix(in srgb, var(--ln) 70%, transparent);
+}
+
+.ai-dialog-foot .ghost {
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 12px;
+    color: var(--mu);
+}
+
+@keyframes ai-dialog-in {
+    from {
+        grid-template-rows: 0fr;
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        grid-template-rows: 1fr;
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes ai-typing-bounce {
+
+    0%,
+    80%,
+    100% {
+        transform: translateY(0);
+        opacity: 0.4;
+    }
+
+    40% {
+        transform: translateY(-3px);
+        opacity: 1;
+    }
+}
+
+@media (max-width: 768px) {
+    .side-brand {
+        display: none;
+    }
+
+    .ai-box .ai-command {
+        padding: 6px 6px 4px 10px;
+        gap: 8px;
+        border-radius: 13px 13px 0 0;
+    }
+
+    .ai-box .ai-chips {
+        gap: 6px;
+        padding: 2px 10px 10px;
+    }
+
+    .ai-dialog-panel {
+        padding: 12px 12px 8px;
+    }
+
+    .ai-msg {
+        font-size: 13px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .ai-dialog,
+    .ai-dialog * {
+        animation: none !important;
+        transition: none !important;
+    }
 }
 

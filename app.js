@@ -26,7 +26,7 @@ const THEME_LABELS = {
     light: 'Светлая',
     dark: 'Тёмная',
     obsidian: 'Обсидиан',
-    radio: 'Радио'
+    radio: 'Чёрная'
 };
 const AMBIENT_KEY = 'campustime_ambient_v1';
 const DENSITY_KEY = 'campustime_density_v1';
@@ -1408,7 +1408,7 @@ const TOUR = [
     },
     {
         title: 'Профиль и время до вуза',
-        text: 'В профиле можно указать домашний адрес и время в пути до вуза в минутах — тогда расчёт утра и маршруты станут точнее. Здесь же достижения, роль старосты и аватар.',
+        text: 'В профиле можно указать домашний адрес и время в пути до вуза в минутах — тогда расчёт утра и маршруты станут точнее. Здесь же достижения, роль старосты или преподавателя и аватар.',
         icon: 'me',
         section: 'Профиль'
     },
@@ -1699,10 +1699,14 @@ const notifTimeLabel = n => {
     return (n && n.time) || '';
 };
 
-const headmanControl = () => `
-  <label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Режим старосты</span></label>
-  ${S.role === 'm' ? `<button type="button" class="ghost" data-a="open-headman" style="justify-self:start; margin-top:4px;">Открыть панель старосты</button>` : ''}
+const headmanControl = () => {
+  const staff = S.role === 'm' || S.role === 't';
+  return `
+  <label class="sw"><input type="checkbox" data-a="mod" class="mod2"><span>Староста</span></label>
+  <label class="sw"><input type="checkbox" data-a="mod-t" class="mod2t"><span>Преподаватель</span></label>
+  ${staff ? `<button type="button" class="ghost" data-a="open-headman" style="justify-self:start; margin-top:4px;">Открыть панель модератора</button>` : ''}
 `;
+};
 
 function typeLabel(ty) {
     const t = String(ty || '').trim();
@@ -2712,12 +2716,12 @@ function mdToSafeHtml(src) {
     return html;
 }
 
-function mentorScrollTo(sel) {
+function mentorScrollTo(sel, block = 'start') {
     requestAnimationFrame(() => {
         const el = document.querySelector(sel);
         if (!el) return;
         const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block });
     });
 }
 
@@ -2727,10 +2731,15 @@ async function askMentor(rawQ, opts = {}) {
     const m = mentorEnsureState();
     if (m.loading) return toast('ИИ-ассистент уже отвечает…');
     if (S.tab !== 'ai') S.tab = 'ai';
+    const wasEmpty = !m.chat.length && !m.loading;
     m.chat.push({ role: 'user', text: q.slice(0, 1500), ts: Date.now() });
     if (m.chat.length > 40) m.chat = m.chat.slice(-40);
     m.loading = true;
-    if (S.tab === 'ai') render();
+    if (S.tab === 'ai') {
+        m.openAnim = wasEmpty;
+        render();
+        m.openAnim = false;
+    }
     if (opts.scroll) mentorScrollTo('#mentor-chat');
 
     if (!S.aiStatus.loaded) {
@@ -2785,7 +2794,7 @@ async function askMentor(rawQ, opts = {}) {
     saveLocalState();
     if (S.tab === 'ai') {
         render();
-        mentorScrollTo('#mentor-chat');
+        mentorScrollTo('#mentor-chat .ai-dialog-foot', 'end');
     }
     return answer;
 }
@@ -2800,32 +2809,26 @@ function handleAiInput(raw) {
     return askMentor(q);
 }
 
-function renderMentorChat() {
+function renderMentorDialog() {
     const m = mentorEnsureState();
-    const empty = !m.chat.length && !m.loading;
-    return `<div class="card mentor-chat" id="mentor-chat">
-      <div class="mentor-chat-head">
-        <div>
-          <span class="kicker">Диалог с ИИ-ассистентом</span>
+    if (!m.chat.length && !m.loading) return '';
+    return `<div class="ai-dialog ${m.openAnim ? 'opening' : ''}" id="mentor-chat">
+      <div class="ai-dialog-inner">
+        <div class="ai-dialog-panel">
+          <div class="ai-dialog-log" aria-live="polite">
+            ${m.chat.map(msg => `<div class="ai-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
+              <div class="mentor-msg-body">${msg.role === 'user' ? `<p>${esc(msg.text)}</p>` : mdToSafeHtml(msg.text)}</div>
+            </div>`).join('')}
+            ${m.loading ? `<div class="ai-msg assistant loading">
+              <div class="mentor-msg-body">
+                <span class="ai-typing" aria-label="ИИ-ассистент печатает"><i></i><i></i><i></i></span>
+              </div>
+            </div>` : ''}
+          </div>
+          <div class="ai-dialog-foot">
+            <button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>
+          </div>
         </div>
-        ${m.chat.length || m.loading ? `<button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>` : ''}
-      </div>
-      <div class="mentor-chat-log" aria-live="polite">
-        ${empty ? `<div class="mentor-msg assistant ai">
-          <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
-          <div class="mentor-msg-body"><p>Привет! Я ИИ-ассистент. Спроси про пары, дедлайны, дорогу или любой предмет — отвечу по твоему расписанию.</p></div>
-        </div>` : m.chat.map(msg => `<div class="mentor-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
-          <span class="mentor-msg-avatar" aria-hidden="true">${msg.role === 'user' ? ic('me') : ic('ai')}</span>
-          <div class="mentor-msg-body">
-            ${msg.role === 'user' ? `<p>${esc(msg.text)}</p>` : mdToSafeHtml(msg.text)}
-          </div>
-        </div>`).join('')}
-        ${m.loading ? `<div class="mentor-msg assistant loading">
-          <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
-          <div class="mentor-msg-body">
-            <span class="mentor-typing" aria-label="ИИ-ассистент печатает"><i></i><i></i><i></i></span>
-          </div>
-        </div>` : ''}
       </div>
     </div>`;
 }
@@ -4352,6 +4355,9 @@ const V = {
         const first = td.find(x => x.k === 'pair' && (isTomorrow || x.e > nowHM));
         const top = ranked()[0];
         const p = top ? prio(top) : { lbl: '', start: '' };
+        const topDue = top ? taskDueDate(top) : null;
+        const topLeft = topDue ? Math.round((topDue.getTime() - Date.now()) / 60000) : null;
+        const topCountdown = topLeft == null ? '' : topLeft <= 0 ? 'срок прошёл' : `через ${formatCountdown(topLeft)}`;
         const w = wakeInfo();
         const todayCount = dayPairsForIso(todayIso).length;
         const gapTxt = nx ? formatCountdown(nx.gap) : '—';
@@ -4387,7 +4393,7 @@ const V = {
                     <div class="row card-head"><h2>Ближайшее задание</h2><button class="link" data-a="tab" data-v="tasks">Все →</button></div>
                     ${top ? `<div class="dl">
                         <span class="ico">${ic('clock')}</span>
-                        <div><b>${esc(top.t)}</b><br><span class="mu" style="font-size:13px">${esc(top.c)}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${esc(dlT(top))}</em></div>
+                        <div><b>${esc(top.t)}</b><br><span class="mu" style="font-size:13px">${esc(top.c)}</span><br><em class="rd" style="font-size:13px; margin-top:4px; display:block;">${esc(dlT(top))}${topCountdown ? ` · ${esc(topCountdown)}` : ''}</em></div>
                     </div>
                     <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}.</p>` : `<div class="dl">
                         <span class="ico">${ic('tasks')}</span>
@@ -4443,43 +4449,41 @@ const V = {
           </div>
         </div>
 
-        <div class="ai-command">
-          <span class="ai-command-ico">${ic('ai')}</span>
-          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-ассистенту">
-          <div class="ai-help-wrap">
-            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет ИИ-ассистент">?</button>
-            ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
-              <b>Что умеет ИИ-ассистент</b>
-              <p class="mu">Понимает команды для задач и событий и отвечает на вопросы: пары и дедлайны, предметы группы, маршрут и подъём.</p>
-              <ul>
-                <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
-                <li><code>напомни…</code> — задача с дедлайном</li>
-                <li><code>поставь событие…</code> — событие в календаре</li>
-                <li>День: <code>сегодня</code>, <code>завтра</code>, <code>в пятницу</code>, <code>до воскресенья</code>, <code>20.12</code></li>
-                <li>Время: <code>в 18:00</code>; сложность: <code>легко</code>, <code>сложно</code>, <code>очень сложно</code></li>
-                <li>Предмет: <code>по C++</code>, <code>по математике</code>, <code>по программированию</code></li>
-                <li>Вопросы ИИ-ассистенту: <code>что у меня сегодня</code>, <code>что по линейной алгебре</code>, <code>что делать первым</code></li>
-              </ul>
-              <span class="ai-help-note">Пример: «Создай задачу подготовиться к коллоквиуму завтра в 18:00».</span>
-            </div>` : ''}
+        <div class="ai-box">
+          <div class="ai-command">
+            <span class="ai-command-ico">${ic('ai')}</span>
+            <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-ассистенту">
+            <div class="ai-help-wrap">
+              <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет ИИ-ассистент">?</button>
+              ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
+                <b>Что умеет ИИ-ассистент</b>
+                <p class="mu">Понимает команды для задач и событий и отвечает на вопросы: пары и дедлайны, предметы группы, маршрут и подъём.</p>
+                <ul>
+                  <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
+                  <li><code>напомни…</code> — задача с дедлайном</li>
+                  <li><code>поставь событие…</code> — событие в календаре</li>
+                  <li>День: <code>сегодня</code>, <code>завтра</code>, <code>в пятницу</code>, <code>до воскресенья</code>, <code>20.12</code></li>
+                  <li>Время: <code>в 18:00</code>; сложность: <code>легко</code>, <code>сложно</code>, <code>очень сложно</code></li>
+                  <li>Предмет: <code>по C++</code>, <code>по математике</code>, <code>по программированию</code></li>
+                  <li>Вопросы ИИ-ассистенту: <code>что у меня сегодня</code>, <code>что по линейной алгебре</code>, <code>что делать первым</code></li>
+                </ul>
+                <span class="ai-help-note">Пример: «Создай задачу подготовиться к коллоквиуму завтра в 18:00».</span>
+              </div>` : ''}
+            </div>
+            <button type="button" class="btn" data-a="ai-quick-send">Спросить</button>
           </div>
-          <button type="button" class="btn" data-a="ai-quick-send">Спросить</button>
+          <div class="ai-chips" aria-label="Быстрые вопросы и примеры команд">
+            <button type="button" class="chip" data-a="mentor-prompt" data-v="Что у меня сегодня?">Что у меня сегодня?</button>
+            <button type="button" class="chip" data-a="mentor-prompt" data-v="Что делать первым?">Что делать первым?</button>
+            <button type="button" class="chip" data-a="mentor-prompt" data-v="${esc(askChipPrompt)}">${esc(askChipLabel)}</button>
+            <button type="button" class="chip" data-a="mentor-prompt" data-v="Во сколько выходить?">Во сколько выходить?</button>
+            <button type="button" class="chip" data-a="ai-example" data-v="Добавь задачу сдать лабу по C++ в пятницу сложно">Лаба по C++ в пятницу</button>
+            <button type="button" class="chip" data-a="ai-example" data-v="Создай задачу подготовиться к коллоквиуму завтра в 18:00">Коллоквиум завтра в 18:00</button>
+            <button type="button" class="chip" data-a="ai-example" data-v="Поставь событие тренировка в среду в 19:00">Тренировка в среду в 19:00</button>
+            <button type="button" class="chip" data-a="ai-example" data-v="Напомни сделать отчёт до воскресенья">Отчёт до воскресенья</button>
+          </div>
+          ${renderMentorDialog()}
         </div>
-        <div class="ai-chips">
-          <button type="button" class="chip" data-a="ai-example" data-v="Добавь задачу сдать лабу по C++ в пятницу сложно">Лаба по C++ в пятницу</button>
-          <button type="button" class="chip" data-a="ai-example" data-v="Создай задачу подготовиться к коллоквиуму завтра в 18:00">Коллоквиум завтра в 18:00</button>
-          <button type="button" class="chip" data-a="ai-example" data-v="Поставь событие тренировка в среду в 19:00">Тренировка в среду в 19:00</button>
-          <button type="button" class="chip" data-a="ai-example" data-v="Напомни сделать отчёт до воскресенья">Отчёт до воскресенья</button>
-        </div>
-        <div class="mentor-quick" aria-label="Быстрые вопросы ИИ-ассистенту">
-          <span class="mentor-quick-label">ИИ-ассистент:</span>
-          <button type="button" class="chip" data-a="mentor-prompt" data-v="Что у меня сегодня?">Что у меня сегодня?</button>
-          <button type="button" class="chip" data-a="mentor-prompt" data-v="Что делать первым?">Что делать первым?</button>
-          <button type="button" class="chip" data-a="mentor-prompt" data-v="${esc(askChipPrompt)}">${esc(askChipLabel)}</button>
-          <button type="button" class="chip" data-a="mentor-prompt" data-v="Во сколько выходить?">Во сколько выходить?</button>
-        </div>
-
-        ${renderMentorChat()}
         ${renderAiCommandResult()}
 
         <div class="card ai-focus">
@@ -5051,7 +5055,7 @@ function renderHeadmanModal() {
     box.innerHTML = `
       <div class="row">
         <div>
-          <h2>Панель старосты · ${esc(S.group)}</h2>
+          <h2>Панель модератора · ${esc(S.group)}</h2>
           <span class="mu" style="font-size:12px;">Объявление уйдёт в ленту группы, а после указанного времени исчезнет из уведомлений</span>
         </div>
         <button type="button" class="ghost" data-a="close-headman">✕</button>
@@ -5059,7 +5063,8 @@ function renderHeadmanModal() {
       <div class="f">
         <label>Тег объявления
           <select id="hm-tag">
-            <option value="От старосты">От старосты</option>
+            <option value="От преподавателя" ${S.role === 't' ? 'selected' : ''}>От преподавателя</option>
+            <option value="От старосты" ${S.role === 't' ? '' : 'selected'}>От старосты</option>
             <option value="Перенос занятия">Перенос занятия</option>
             <option value="Зачёт / Экзамен">Зачёт / Экзамен</option>
             <option value="Важно">Важно</option>
@@ -5199,7 +5204,7 @@ function renderAuthCard() {
         c.innerHTML = `
             <div class="auth-card-head">
                 <div class="logo auth-card-logo">${getLogoSvg()}</div>
-                <span class="auth-step-label">Учебный портал</span>
+                <span class="auth-step-label">Кампус.Тайм · учебный портал</span>
             </div>
             <h2 class="auth-title">Добро пожаловать!</h2>
             <p class="auth-subtitle">Учебный портал студента Московского Политеха: расписание, дедлайны, дорога до корпуса и ИИ-ассистент — в одном месте.</p>
@@ -5791,6 +5796,11 @@ const A = {
         saveLocalState();
         render();
     },
+    'mod-t'(v, b) {
+        S.role = b.checked ? 't' : 's';
+        saveLocalState();
+        render();
+    },
 
     'load-group'() {
         const input = document.getElementById('group-input');
@@ -6038,7 +6048,7 @@ const A = {
     announce() {
         const title = (document.getElementById('hm-title')?.value || document.getElementById('ann-title')?.value || '').trim();
         const body = (document.getElementById('hm-body')?.value || document.getElementById('ann-body')?.value || '').trim();
-        const tag = document.getElementById('hm-tag')?.value || 'От старосты';
+        const tag = document.getElementById('hm-tag')?.value || (S.role === 't' ? 'От преподавателя' : 'От старосты');
         const untilVal = document.getElementById('hm-until')?.value || '';
         const errBox = document.getElementById('hm-err');
         if (!title || !body) {
@@ -6667,6 +6677,7 @@ function render(isTabChange = false) {
 
         document.querySelectorAll('.dm').forEach(d => { d.innerHTML = headmanControl(); });
         document.querySelectorAll('.mod2').forEach(c => { c.checked = S.role === 'm'; });
+        document.querySelectorAll('.mod2t').forEach(c => { c.checked = S.role === 't'; });
         $('#bn').hidden = !S.off;
     } catch (e) {
         console.error('Ошибка рендера:', e);
