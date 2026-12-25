@@ -127,7 +127,14 @@ const P = {
     reviews: 'M4 5h16v11H9l-5 4zM8 10h8M8 13h5',
     nav: 'M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
     me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',
-    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+    book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 21H20v-3M8 7h8M8 11h6',
+    search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+    check: 'M5 12.5l4.2 4.2L19 7',
+    arrow: 'M5 12h14M13 6l6 6-6 6',
+    bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z',
+    target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01',
+    play: 'M8 5l11 7-11 7z'
 };
 const ic = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -585,6 +592,8 @@ const S = {
     attOpen: false,
     aiHelpOpen: false,
     aiResult: null,
+    aiStatus: { loaded: false, configured: false, provider: '', model: '', mode: 'local', offline: false },
+    mentor: { track: 'cpp', topicId: null, done: {}, quiz: {}, search: '', loading: false, chat: [] },
     sdoOpen: false,
     sdoLoading: false,
     sdoError: '',
@@ -638,6 +647,7 @@ function saveAvatarFor(name, group, url) {
 function saveLocalState() {
     try {
         syncFocusEvents();
+        const mm = mentorEnsureState();
         const snapshot = {
             userName: S.userName,
             group: S.group,
@@ -653,7 +663,13 @@ function saveLocalState() {
             notifs: S.notifs,
             ev: S.ev.filter(e => e && e.k === 'own'),
             tasks: S.tasks,
-            attendance: S.attendance
+            attendance: S.attendance,
+            mentor: {
+                track: mm.track,
+                topicId: mm.topicId,
+                done: mm.done,
+                quiz: mm.quiz
+            }
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
     } catch (_) { }
@@ -690,6 +706,17 @@ function loadLocalState() {
             S.ev.forEach(e => { if (typeof e.id === 'number' && e.id > nid) nid = e.id; });
         }
         if (Array.isArray(p.tasks)) S.tasks = p.tasks.filter(t => t && t.t && t.dlIso).map(t => ({ ...t, done: !!t.done }));
+        if (p.mentor && typeof p.mentor === 'object' && !Array.isArray(p.mentor)) {
+            S.mentor = {
+                track: p.mentor.track,
+                topicId: p.mentor.topicId,
+                done: p.mentor.done && typeof p.mentor.done === 'object' && !Array.isArray(p.mentor.done) ? p.mentor.done : {},
+                quiz: p.mentor.quiz && typeof p.mentor.quiz === 'object' && !Array.isArray(p.mentor.quiz) ? p.mentor.quiz : {},
+                search: '',
+                loading: false,
+                chat: []
+            };
+        }
         syncFocusEvents();
         if (p.attendance && typeof p.attendance === 'object' && !Array.isArray(p.attendance)) {
             S.attendance = {};
@@ -723,6 +750,7 @@ async function fetchProfileAvatar(name, group) {
 async function persistSessionToServer() {
     if (!S.userName || !S.group) return;
     try {
+        const mm = mentorEnsureState();
         await fetch('/api/session', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -740,7 +768,13 @@ async function persistSessionToServer() {
                     subjectMultipliers: S.subjectMultipliers,
                     tasks: S.tasks,
                     customEvents: S.ev.filter(e => e.k === 'own'),
-                    attendance: S.attendance
+                    attendance: S.attendance,
+                    mentor: {
+                        track: mm.track,
+                        topicId: mm.topicId,
+                        done: mm.done,
+                        quiz: mm.quiz
+                    }
                 }
             })
         });
@@ -2208,6 +2242,716 @@ function applyQuickCommand(raw) {
     S.aiScenario = res.scenario;
     render();
     toast('Сводка обновлена');
+}
+
+/* ---------- Учебный наставник (гибрид: локально + опциональный ИИ) ---------- */
+const MENTOR_STOP = new Set([
+    'что', 'как', 'где', 'кто', 'мне', 'меня', 'тебя', 'это', 'про', 'для', 'или', 'если',
+    'можно', 'нужно', 'надо', 'расскажи', 'объясни', 'научи', 'помоги', 'покажи', 'дай',
+    'подскажи', 'сделать', 'делать', 'лучше', 'почему', 'зачем', 'какой', 'какая', 'какие',
+    'есть', 'нет', 'по', 'на', 'с', 'в', 'и', 'а', 'но', 'не', 'у', 'о', 'об', 'от', 'до',
+    'из', 'за', 'к', 'ко', 'же', 'ли', 'бы', 'то', 'всё', 'все', 'нибудь', 'такое', 'такой',
+    'такие', 'работает', 'работают', 'устроен', 'устроено', 'разобраться', 'понять',
+    'изучить', 'почитать', 'посмотреть', 'найти', 'хочу', 'буду', 'могу', 'стоит', 'нужен',
+    'нужна', 'нужны', 'план', 'составь', 'подготовиться', 'готовиться', 'начать', 'начинать',
+    'самое', 'самый', 'самые', 'немного', 'кратко', 'просто', 'простыми', 'словами', 'пример',
+    'примеры', 'сегодня', 'завтра', 'вечером', 'утром', 'сейчас', 'потом', 'день', 'дни',
+    'неделя', 'неделю', 'месяц', 'тема', 'тему', 'темы', 'гайд', 'курс', 'урок'
+]);
+let _aiStatusPromise = null;
+
+function mentorData() {
+    return (typeof window !== 'undefined' && window.CT_MENTOR) || { tracks: [], topics: [] };
+}
+
+function mentorNorm(s) {
+    return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9+#]+/g, ' ').trim();
+}
+
+function mentorStem(w) {
+    w = String(w || '');
+    return w.length >= 7 ? w.slice(0, Math.max(5, w.length - 2)) : w;
+}
+
+function mentorEnsureState() {
+    if (!S.mentor || typeof S.mentor !== 'object' || Array.isArray(S.mentor)) S.mentor = {};
+    const m = S.mentor;
+    if (!m.done || typeof m.done !== 'object' || Array.isArray(m.done)) m.done = {};
+    if (!m.quiz || typeof m.quiz !== 'object' || Array.isArray(m.quiz)) m.quiz = {};
+    if (typeof m.search !== 'string') m.search = '';
+    if (!Array.isArray(m.chat)) m.chat = [];
+    if (typeof m.loading !== 'boolean') m.loading = false;
+    const data = mentorData();
+    const tracks = data.tracks || [];
+    if (!tracks.some(t => t.id === m.track)) m.track = (tracks[0] && tracks[0].id) || 'cpp';
+    const topics = data.topics || [];
+    const inTrack = topics.filter(t => t.track === m.track);
+    let cur = inTrack.find(t => t.id === m.topicId);
+    if (!cur) {
+        cur = inTrack.find(t => !m.done[t.id]) || inTrack[0] || null;
+        m.topicId = cur ? cur.id : null;
+    }
+    return m;
+}
+
+function mentorTrack(id) {
+    const data = mentorData();
+    return (data.tracks || []).find(t => t.id === id) || (data.tracks || [])[0] || { id: 'cpp', name: 'C++', subject: 'Программирование', short: '', description: '' };
+}
+
+function mentorTopicById(id) {
+    return (mentorData().topics || []).find(t => t.id === id) || null;
+}
+
+function mentorTrackStats(trackId) {
+    const topics = (mentorData().topics || []).filter(t => t.track === trackId);
+    const m = mentorEnsureState();
+    const done = topics.filter(t => m.done[t.id]).length;
+    return { total: topics.length, done, pct: topics.length ? Math.round((done / topics.length) * 100) : 0 };
+}
+
+function mentorLevel(doneCount, total) {
+    if (!total) return 'Новичок';
+    if (doneCount >= total) return 'Мастер';
+    if (doneCount >= Math.ceil(total * 0.6)) return 'Продвинутый';
+    if (doneCount >= Math.ceil(total * 0.2)) return 'Практик';
+    return 'Новичок';
+}
+
+function mentorRecommendTopic(trackId) {
+    const m = mentorEnsureState();
+    const topics = mentorData().topics || [];
+    const pool = trackId ? topics.filter(t => t.track === trackId) : topics.filter(t => t.track === m.track);
+    return pool.find(t => !m.done[t.id]) || pool[0] || topics.find(t => !m.done[t.id]) || topics[0] || null;
+}
+
+function mentorNextSlot(lenMin = 30) {
+    const now = new Date();
+    const len = Math.max(15, Math.min(180, +lenMin || 30));
+    const dayEnd = 22 * 60 + 30;
+    for (let off = 0; off < 7; off++) {
+        const d = addDays(now, off);
+        const iso = isoOfDate(d);
+        const busy = [];
+        dayPairsForIso(iso).forEach(p => {
+            const a = mins(p.s), b = mins(p.e);
+            if (b > a) busy.push([a, b]);
+        });
+        S.ev.filter(e => e && e.k === 'own' && e.st !== 'x').forEach(e => {
+            const wd = (d.getDay() + 6) % 7;
+            if (e.dateIso === iso || (!e.dateIso && e.d === wd)) {
+                const a = mins(e.s), b = mins(e.e);
+                if (b > a) busy.push([a, b]);
+            }
+        });
+        busy.sort((a, b) => a[0] - b[0]);
+        let cursor = off === 0
+            ? Math.max(9 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes() + 10) / 15) * 15)
+            : 10 * 60;
+        const mk = startMin => {
+            const wd = (d.getDay() + 6) % 7;
+            const label = off === 0 ? 'Сегодня' : off === 1 ? 'Завтра' : DAYS_SHORT[wd];
+            return { iso, wd, label, start: fmt(startMin), end: fmt(startMin + len), startMin, endMin: startMin + len };
+        };
+        for (const [bs, be] of busy) {
+            if (be <= cursor) continue;
+            const gapStart = Math.ceil(cursor / 15) * 15;
+            if (bs - gapStart >= len) return mk(gapStart);
+            cursor = Math.max(cursor, be);
+        }
+        const gapStart = Math.ceil(cursor / 15) * 15;
+        if (dayEnd - gapStart >= len) return mk(gapStart);
+    }
+    return null;
+}
+
+function mentorSearchTopics(q) {
+    const data = mentorData();
+    const norm = mentorNorm(q);
+    if (!norm) return [];
+    const words = [...new Set(norm.split(/\s+/).filter(w => w.length >= 2 && !MENTOR_STOP.has(w)))];
+    const stems = [...new Set(words.map(mentorStem).filter(st => st.length >= 2))];
+    if (!stems.length) return [];
+    const trackBlob = {};
+    (data.tracks || []).forEach(tr => { trackBlob[tr.id] = mentorNorm(`${tr.name} ${tr.short} ${tr.description}`); });
+    return (data.topics || []).map(t => {
+        const kws = (t.keywords || []).map(mentorNorm);
+        const kwWords = (t.keywords || []).flatMap(k => mentorNorm(k).split(' ')).filter(Boolean);
+        const kwStems = kwWords.map(mentorStem);
+        const title = mentorNorm(t.title);
+        const sub = mentorNorm(t.subtitle);
+        const hay = mentorNorm([
+            t.title, t.subtitle, t.why, t.intro,
+            ...(t.steps || []).map(s => `${s.title} ${s.text}`),
+            t.task, trackBlob[t.track] || ''
+        ].join(' '));
+        let score = 0;
+        stems.forEach(st => {
+            if (kwStems.some(k => k.includes(st) || st.includes(k))) score += 6;
+            if (title.includes(st)) score += 4;
+            if (sub.includes(st)) score += 2;
+            if (hay.includes(st)) score += 1;
+        });
+        kws.forEach(k => { if (k.length >= 5 && norm.includes(k)) score += 2; });
+        return { topic: t, score };
+    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
+}
+
+function mentorTopicAnswer(topic) {
+    const m = mentorEnsureState();
+    m.track = topic.track;
+    m.topicId = topic.id;
+    const tr = mentorTrack(topic.track);
+    const steps = (topic.steps || []).slice(0, 3).map((s, i) => `${i + 1}. ${s.title} — ${s.text}`).join('\n');
+    return `Тема «${topic.title}» — трек ${tr.name}, уровень «${topic.level}», примерно ${topic.minutes} мин.\n\nЗачем это нужно: ${topic.why}\n\nКоротко: ${topic.intro}\n\nПлан:\n${steps}\n\nПрактика: ${topic.task}\n\nГайд с примерами, квизом и источниками уже открыт ниже, в блоке «Учебный трек».`;
+}
+
+function mentorLocalDayAnswer(iso, label) {
+    const pairs = dayPairsForIso(iso);
+    let out = `${label}: `;
+    if (pairs.length) {
+        out += `занятий ${pairs.length}.\n` + pairs.map(p => `- ${p.s}–${p.e} — ${p.t}${p.r ? ` (${p.r})` : ''}${p.ty ? ` · ${p.ty}` : ''}`).join('\n');
+    } else {
+        out += pairs.length ? 'занятий нет.' : 'занятий нет (если расписание ещё не загрузилось — открой вкладку «Календарь»).';
+    }
+    const due = S.tasks.filter(k => !k.done && k.dlIso === iso);
+    if (due.length) {
+        out += `\n\nДедлайны на этот день:\n` + due.map(k => `- «${k.t}» (${k.c}) — до ${k.dlTime || '23:59'}, ~${est(k)} ч`).join('\n');
+    } else {
+        out += '\n\nЗадач с дедлайном на этот день нет.';
+    }
+    return out;
+}
+
+function mentorLocalTasksAnswer() {
+    const open = ranked();
+    if (!open.length) {
+        return 'Активных заданий нет. Добавь задачу командой вроде «Добавь задачу сдать лабу по C++ в пятницу сложно» или выбери тему в учебном треке ниже и нажми «Добавить задачу».';
+    }
+    const top = open.slice(0, 3).map(k => {
+        const p = prio(k);
+        return `- «${k.t}» (${k.c}) — срок ${dlT(k)}, ~${est(k)} ч, приоритет: ${p.lbl}, старт: ${p.start}`;
+    }).join('\n');
+    const first = open[0];
+    const slot = freeSlotSuggestion(first);
+    let out = `Сейчас в работе ${open.length} ${pl(open.length, ['задание', 'задания', 'заданий'])}. Первым лучше взять «${first.t}».\n\n${top}`;
+    if (slot) out += `\n\nСвободное окно под фокус: ${slot.label.toLowerCase()}, ${slot.start}–${slot.end}.`;
+    else out += '\n\nОкна на 60+ минут до дедлайна не нашлось — разбей работу на короткие подходы по 25 минут.';
+    return out;
+}
+
+function mentorLocalPlanAnswer() {
+    const todayIso = isoOfDate(new Date());
+    const pairs = dayPairsForIso(todayIso);
+    const open = ranked();
+    const m = mentorEnsureState();
+    const topic = mentorTopicById(m.topicId) || mentorRecommendTopic();
+    const slot = mentorNextSlot(30);
+    const lines = ['План на сегодня:'];
+    if (pairs.length) lines.push(`1. Пары: ${pairs[0].s}–${pairs[pairs.length - 1].e}, первая — «${pairs[0].t}»${pairs[0].r ? ` (${pairs[0].r})` : ''}.`);
+    else lines.push('1. Пар сегодня нет — день удобно отдать задачам и учёбе.');
+    if (open.length) {
+        const k = open[0];
+        const p = prio(k);
+        const s = freeSlotSuggestion(k);
+        lines.push(`2. Главная задача: «${k.t}» (${k.c}), срок ${dlT(k)}, ~${est(k)} ч. ${s ? `Окно под фокус: ${s.label.toLowerCase()} ${s.start}–${s.end}.` : `Старт: ${p.start}.`}`);
+        if (open[1]) lines.push(`   Ещё в работе: ${open.slice(1, 3).map(x => `«${x.t}»`).join(', ')}.`);
+    } else {
+        lines.push('2. Задач нет — добавь дедлайн на вкладке «Задания».');
+    }
+    if (topic) {
+        lines.push(`3. Учёба: тема «${topic.title}» на 25–30 минут${slot ? ` — свободное окно ${slot.label.toLowerCase()} ${slot.start}–${slot.end}` : ''}.`);
+    }
+    lines.push('\nВ гайде ниже можно нажать «Запланировать 30 мин» — блок появится в календаре.');
+    return lines.join('\n');
+}
+
+function mentorLocalRouteAnswer() {
+    const camp = getCampus();
+    const base = baseTravelMins();
+    const total = travelMins();
+    const w = wakeInfo();
+    let out = `Дорога от ${fromLabel()} до ${camp.name} (${camp.addr}, ${camp.metro}) занимает около ${base} мин. С буфером ${SAFETY_BUFFER} мин закладывай ${total} мин.`;
+    if (w) {
+        out += `\n\nЗавтра первая пара — «${w.p.t}» в ${w.p.s}${w.p.r ? ` (${w.p.r})` : ''}. Выходить нужно в ${fmt(w.dep)}, вставать в ${fmt(w.up)} (сборы ${w.prep} мин, резерв ${w.res} мин).`;
+    } else {
+        out += '\n\nНа завтра занятий в расписании нет, так что ранний подъём не нужен.';
+    }
+    return out;
+}
+
+function buildLocalMentorAnswer(q) {
+    const norm = mentorNorm(q);
+    const hits = mentorSearchTopics(q);
+    const strongTopic = hits[0] && hits[0].score >= 6;
+    if (strongTopic) return mentorTopicAnswer(hits[0].topic);
+
+    if (/^(привет|здравствуй|доброе утро|добрый день|добрый вечер|хай|ку|hello|hi)(?:\s|$)/.test(norm)) {
+        return 'Привет! Я учебный наставник CampusTime. Могу разобрать расписание и задачи на сегодня, подсказать время выхода, объяснить тему из трека и собрать план на день. Напиши, например: «Что у меня сегодня?» или «Объясни указатели».';
+    }
+    if (/что ты умеешь|кто ты|что можешь|помощь|команды|как тобой пользоваться/.test(norm)) {
+        return 'Я работаю в двух режимах. Локальный — всегда: расписание, дедлайны, маршрут, подъём, поиск по учебным темам и гайды с квизами. Нейросетевой — если на сервере добавлен ключ Gemini или OpenRouter: тогда можно задавать любые вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
+    }
+
+    if (/план на день|распорядок|спланировать день|составь план/.test(norm)) return mentorLocalPlanAnswer();
+
+    if (/что делать|первым|приоритет|дедлайн|сдать|успеть|задани|задач|фокус/.test(norm)) return mentorLocalTasksAnswer();
+
+    if (/что у меня|расписан|пары|пара|занят|когда первая|во сколько|сегодня|завтра/.test(norm)) {
+        const now = new Date();
+        const todayIso = isoOfDate(now);
+        const tomorrowIso = isoOfDate(addDays(now, 1));
+        if (/завтра/.test(norm) && !/сегодня/.test(norm)) {
+            const w = wakeInfo();
+            let out = mentorLocalDayAnswer(tomorrowIso, 'Завтра');
+            if (w) out += `\n\nПодъём в ${fmt(w.up)}, выход в ${fmt(w.dep)}.`;
+            return out;
+        }
+        return mentorLocalDayAnswer(todayIso, 'Сегодня');
+    }
+
+    if (/маршрут|дорог|добраться|корпус|ехать|выход|выйти|подъем|вставать|будильник/.test(norm)) {
+        return mentorLocalRouteAnswer();
+    }
+
+    if (hits[0] && hits[0].score >= 2) return mentorTopicAnswer(hits[0].topic);
+
+    const rec = mentorRecommendTopic();
+    if (rec) {
+        const m = mentorEnsureState();
+        m.track = rec.track;
+        m.topicId = rec.id;
+    }
+    return `Я пока в локальном режиме: точно отвечаю по расписанию, задачам, маршруту и учебным темам, без ключа и без интернета.\n\nПопробуй так:\n- «Что у меня сегодня?» — пары и дедлайны\n- «Что делать первым?» — приоритет задач\n- «Во сколько выходить?» — маршрут и подъём\n- «Объясни указатели» — тема из трека\n\n${rec ? `Для старта открыл тему «${rec.title}» (${rec.minutes} мин) — она уже в блоке «Учебный трек» ниже.` : ''}`;
+}
+
+function mentorContextPayload() {
+    try {
+        const now = new Date();
+        const todayIso = isoOfDate(now);
+        const tomorrowIso = isoOfDate(addDays(now, 1));
+        const m = mentorEnsureState();
+        const topic = mentorTopicById(m.topicId);
+        const tr = topic ? mentorTrack(topic.track) : null;
+        const pairsLine = iso => {
+            const list = dayPairsForIso(iso);
+            return list.length ? list.map(p => `${p.s}-${p.e} ${p.t}${p.r ? ` (${p.r})` : ''}`).join('; ') : 'занятий нет';
+        };
+        const tasksLine = ranked().slice(0, 6).map(k => `${k.t} [${k.c}; срок ${dlT(k)}; ~${est(k)} ч]`).join('; ') || 'задач нет';
+        const topicLine = topic
+            ? `${topic.title} (${tr.name}, ${topic.minutes} мин). Кратко: ${String(topic.intro || '').slice(0, 450)}`
+            : 'не выбрана';
+        const lines = [
+            `Пользователь: студент Московского Политеха, группа ${S.group || 'не указана'}.`,
+            `Сейчас: ${now.toLocaleString('ru-RU')}.`,
+            `Сегодня (${todayIso}) пары: ${pairsLine(todayIso)}.`,
+            `Завтра (${tomorrowIso}) пары: ${pairsLine(tomorrowIso)}.`,
+            `Активные задачи: ${tasksLine}.`,
+            `Текущая тема трека: ${topicLine}.`,
+            `Корпус: ${getCampus().name}; дорога от ${fromLabel()}: ~${baseTravelMins()} мин.`
+        ];
+        return lines.join('\n').slice(0, 6000);
+    } catch (_) {
+        return '';
+    }
+}
+
+function loadAiStatus(force = false) {
+    if (S.aiStatus.loaded && !force) return Promise.resolve(S.aiStatus);
+    if (_aiStatusPromise) return _aiStatusPromise;
+    _aiStatusPromise = (async () => {
+        try {
+            const res = await fetch('/api/ai/status', { headers: { Accept: 'application/json' } });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data && data.ok) {
+                S.aiStatus = {
+                    loaded: true,
+                    configured: !!data.configured,
+                    provider: data.provider || '',
+                    model: data.model || '',
+                    mode: data.mode || (data.configured ? 'ai' : 'local'),
+                    offline: false
+                };
+            } else {
+                S.aiStatus = { loaded: true, configured: false, provider: '', model: '', mode: 'local', offline: true };
+            }
+        } catch (_) {
+            S.aiStatus = { loaded: true, configured: false, provider: '', model: '', mode: 'local', offline: true };
+        } finally {
+            _aiStatusPromise = null;
+        }
+        if (S.tab === 'ai' && S.userName && S.group) render();
+        return S.aiStatus;
+    })();
+    return _aiStatusPromise;
+}
+
+function mdToSafeHtml(src) {
+    const blocks = [];
+    let t = esc(String(src || ''));
+    t = t.replace(/```[a-zA-Z0-9+#-]*\n?([\s\S]*?)```/g, (_, code) => {
+        blocks.push(`<pre class="mentor-code"><code>${code.replace(/^\n+|\n+$/g, '')}</code></pre>`);
+        return `\u0000B${blocks.length - 1}\u0000`;
+    });
+    const inline = s => String(s)
+        .replace(/`([^`\n]+)`/g, '<code class="mentor-inline">$1</code>')
+        .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a class="link" href="$2" target="_blank" rel="noopener">$1</a>');
+    const lines = t.split(/\r?\n/);
+    const out = [];
+    let list = '';
+    const closeList = () => { if (list) { out.push(`</${list}>`); list = ''; } };
+    lines.forEach(line => {
+        const raw = line.trim();
+        const blockOnly = raw.match(/^\u0000B(\d+)\u0000$/);
+        if (blockOnly) {
+            closeList();
+            out.push(blocks[+blockOnly[1]] || '');
+            return;
+        }
+        if (!raw) { closeList(); return; }
+        const h = raw.match(/^#{1,4}\s+(.+)$/);
+        if (h) {
+            closeList();
+            out.push(`<b class="mentor-md-h">${inline(h[1])}</b>`);
+            return;
+        }
+        const ul = raw.match(/^[-*•]\s+(.+)$/);
+        if (ul) {
+            if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul'; }
+            out.push(`<li>${inline(ul[1])}</li>`);
+            return;
+        }
+        const ol = raw.match(/^\d+[.)]\s+(.+)$/);
+        if (ol) {
+            if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol'; }
+            out.push(`<li>${inline(ol[1])}</li>`);
+            return;
+        }
+        closeList();
+        out.push(`<p>${inline(raw)}</p>`);
+    });
+    closeList();
+    let html = out.join('');
+    blocks.forEach((b, i) => { html = html.replace(`\u0000B${i}\u0000`, b); });
+    return html;
+}
+
+function mentorScrollTo(sel) {
+    requestAnimationFrame(() => {
+        const el = document.querySelector(sel);
+        if (!el) return;
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    });
+}
+
+async function askMentor(rawQ, opts = {}) {
+    const q = String(rawQ || '').trim();
+    if (!q) return toast('Напиши вопрос наставнику');
+    const m = mentorEnsureState();
+    if (m.loading) return toast('Наставник уже отвечает…');
+    if (S.tab !== 'ai') S.tab = 'ai';
+    m.chat.push({ role: 'user', text: q.slice(0, 1500), ts: Date.now() });
+    if (m.chat.length > 40) m.chat = m.chat.slice(-40);
+    m.loading = true;
+    if (S.tab === 'ai') render();
+    if (opts.scroll) mentorScrollTo('#mentor-chat');
+
+    if (!S.aiStatus.loaded) {
+        await loadAiStatus();
+    }
+
+    let answer = '';
+    let source = 'локальный режим';
+    let provider = false;
+    let localFallback = false;
+    if (S.aiStatus.configured) {
+        const history = m.chat.slice(0, -1).slice(-8).map(x => ({
+            role: x.role === 'user' ? 'user' : 'assistant',
+            content: String(x.text || '').slice(0, 1500)
+        }));
+        try {
+            const res = await fetch('/api/ai/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ message: q, history, context: mentorContextPayload() })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data && data.ok && typeof data.answer === 'string' && data.answer.trim()) {
+                answer = data.answer.trim();
+                provider = true;
+                source = `ИИ · ${data.provider || S.aiStatus.provider || 'модель'}${data.model ? ` · ${data.model}` : ''}`;
+            } else {
+                localFallback = true;
+                if (data && data.code === 'not_configured') {
+                    S.aiStatus.configured = false;
+                    S.aiStatus.loaded = true;
+                }
+                const note = data && data.code === 'rate_limited'
+                    ? 'Лимит запросов к ИИ исчерпан — отвечаю локально.'
+                    : 'Нейросеть сейчас недоступна — отвечаю локально.';
+                answer = `${note}\n\n${buildLocalMentorAnswer(q)}`;
+            }
+        } catch (_) {
+            localFallback = true;
+            answer = `Не получилось связаться с сервером ИИ — отвечаю локально.\n\n${buildLocalMentorAnswer(q)}`;
+        }
+    } else {
+        localFallback = true;
+        await new Promise(r => setTimeout(r, 140));
+        answer = buildLocalMentorAnswer(q);
+    }
+
+    m.chat.push({
+        role: 'assistant',
+        text: answer,
+        source,
+        provider,
+        localFallback,
+        ts: Date.now()
+    });
+    if (m.chat.length > 40) m.chat = m.chat.slice(-40);
+    m.loading = false;
+    saveLocalState();
+    if (S.tab === 'ai') {
+        render();
+        mentorScrollTo('#mentor-chat');
+    }
+    return answer;
+}
+
+function handleAiInput(raw) {
+    const q = String(raw || '').trim();
+    if (!q) return toast('Напиши команду или вопрос наставнику');
+    const low = q.toLowerCase().replace(/ё/g, 'е');
+    const actionVerb = /(?:^|[^а-я])(добавь|добавить|создай|создать|напомни|напомнить|поставь|поставить|запланируй|запланировать|запиши|записать)(?:[^а-я]|$)/.test(low);
+    const scenarioOnly = /^(утренний расчет|утренний расчёт|приоритет задач|сводка расписания|маршрут до корпуса)$/.test(low);
+    if (actionVerb || scenarioOnly) return applyQuickCommand(q);
+    return askMentor(q);
+}
+
+function renderMentorSearchResults() {
+    const m = mentorEnsureState();
+    const q = String(m.search || '').trim();
+    if (!q) return '';
+    const hits = mentorSearchTopics(q).slice(0, 5);
+    if (!hits.length) {
+        return `<div class="mentor-search-empty"><span class="mu">Ничего не нашлось по запросу «${esc(q)}». Попробуй: указатели, fetch, аттестация, промпты.</span></div>`;
+    }
+    return `<div class="mentor-search-list">${hits.map(({ topic }) => {
+        const tr = mentorTrack(topic.track);
+        const done = !!m.done[topic.id];
+        return `<button type="button" class="mentor-search-hit ${done ? 'done' : ''}" data-a="mentor-topic" data-v="${esc(topic.id)}">
+          <span class="mentor-search-hit-copy"><b>${esc(topic.title)}</b><small>${esc(topic.subtitle)}</small></span>
+          <span class="mentor-search-hit-meta">${esc(tr.name)} · ${topic.minutes} мин${done ? ' · пройдено' : ''}</span>
+        </button>`;
+    }).join('')}</div>`;
+}
+
+function renderMentorQuiz(topic) {
+    const qs = topic.quiz || [];
+    if (!qs.length) return '';
+    const m = mentorEnsureState();
+    const st = (m.quiz[topic.id] && typeof m.quiz[topic.id] === 'object') ? m.quiz[topic.id] : {};
+    const answered = qs.filter((_, i) => st[i] !== undefined).length;
+    const allRight = answered === qs.length && qs.every((q, i) => st[i] === q.a);
+    return `<div class="mentor-quiz">
+      <div class="mentor-block-head">
+        <span class="kicker">Мини-квиз</span>
+        <span class="mu">${answered}/${qs.length} ответов${allRight ? ' · всё верно' : ''}</span>
+      </div>
+      ${qs.map((q, qi) => {
+        const chosen = st[qi];
+        const revealed = chosen !== undefined;
+        return `<div class="mentor-q">
+          <b class="mentor-q-title">${qi + 1}. ${esc(q.q)}</b>
+          <div class="mentor-q-opts">
+            ${q.options.map((op, oi) => {
+                const isChosen = chosen === oi;
+                const isRight = q.a === oi;
+                const cls = revealed && isRight ? 'right' : (isChosen ? 'wrong' : '');
+                return `<button type="button" class="mentor-opt ${isChosen ? 'chosen' : ''} ${cls}" data-a="mentor-quiz" data-v="${esc(topic.id)}:${qi}:${oi}" aria-pressed="${isChosen}">
+                  <span class="mentor-opt-mark">${revealed && isRight ? ic('check') : String.fromCharCode(65 + oi)}</span>
+                  <span>${esc(op)}</span>
+                </button>`;
+            }).join('')}
+          </div>
+          ${revealed ? `<p class="mentor-q-why ${chosen === q.a ? 'ok' : 'bad'}"><b>${chosen === q.a ? 'Верно.' : 'Не совсем.'}</b> ${esc(q.why)}</p>` : ''}
+        </div>`;
+    }).join('')}
+    </div>`;
+}
+
+function renderMentorChat() {
+    const m = mentorEnsureState();
+    if (!m.chat.length && !m.loading) return '';
+    const status = !S.aiStatus.loaded
+        ? 'Проверяю режим…'
+        : S.aiStatus.configured
+            ? `Нейросеть на связи${S.aiStatus.provider ? ` · ${S.aiStatus.provider}` : ''}`
+            : 'Локальный режим';
+    return `<div class="card mentor-chat" id="mentor-chat">
+      <div class="mentor-chat-head">
+        <div>
+          <span class="kicker">Диалог с наставником</span>
+          <b class="mentor-chat-status"><i class="mentor-dot ${S.aiStatus.configured ? 'online' : ''}"></i>${esc(status)}</b>
+        </div>
+        <button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>
+      </div>
+      <div class="mentor-chat-log" aria-live="polite">
+        ${m.chat.map(msg => `<div class="mentor-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
+          <span class="mentor-msg-avatar" aria-hidden="true">${msg.role === 'user' ? ic('me') : ic('ai')}</span>
+          <div class="mentor-msg-body">
+            ${msg.role === 'user' ? `<p>${esc(msg.text)}</p>` : mdToSafeHtml(msg.text)}
+            ${msg.role !== 'user' && msg.source ? `<span class="mentor-msg-src">${esc(msg.source)}</span>` : ''}
+          </div>
+        </div>`).join('')}
+        ${m.loading ? `<div class="mentor-msg assistant loading">
+          <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
+          <div class="mentor-msg-body">
+            <span class="mentor-typing" aria-label="Наставник печатает"><i></i><i></i><i></i></span>
+            <span class="mu">${S.aiStatus.configured ? 'Думаю…' : 'Ищу ответ…'}</span>
+          </div>
+        </div>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderMentorHub() {
+    const data = mentorData();
+    const m = mentorEnsureState();
+    const topics = data.topics || [];
+    const tr = mentorTrack(m.track);
+    const list = topics.filter(t => t.track === tr.id);
+    const topic = mentorTopicById(m.topicId) || list[0] || topics[0];
+    if (!topic) return '';
+    const doneCount = topics.filter(t => m.done[t.id]).length;
+    const total = topics.length;
+    const pct = total ? Math.round((doneCount / total) * 100) : 0;
+    const level = mentorLevel(doneCount, total);
+    const st = mentorTrackStats(tr.id);
+    const done = !!m.done[topic.id];
+    const taskTitle = `Пройти тему «${topic.title}»`;
+    const taskExists = S.tasks.some(k => !k.done && k.t === taskTitle);
+    const statusLoaded = S.aiStatus.loaded;
+    const modeHtml = !statusLoaded
+        ? `<span class="bd">Проверяю режим…</span>`
+        : S.aiStatus.configured
+            ? `<span class="bd ok">ИИ подключён</span><span class="mentor-mode-text">${esc(S.aiStatus.provider || 'модель')}${S.aiStatus.model ? ` · ${esc(S.aiStatus.model)}` : ''}. Если ключ перестанет работать, наставник вернётся в локальный режим.</span>`
+            : `<span class="bd">Локальный режим</span><span class="mentor-mode-text">Бесплатно и без ключа: гайды, поиск, квизы и ответы по расписанию уже работают. Чтобы включить свободные ответы нейросети, добавьте бесплатный ключ Gemini или OpenRouter в переменные окружения на сервере.</span><button type="button" class="ghost sm" data-a="ai-status-refresh">Проверить</button>`;
+
+    return `<section class="mentor-hub" aria-labelledby="mentor-hub-title">
+      <div class="mentor-hero">
+        <div class="mentor-hero-copy">
+          <span class="kicker">Учебный трек</span>
+          <h2 id="mentor-hub-title">Прокачка <span class="mu">· ${doneCount} из ${total} тем</span></h2>
+          <p>Короткие гайды, примеры, практика и мини-квизы. Прогресс сохраняется в профиле.</p>
+        </div>
+        <div class="mentor-level">
+          <span class="mentor-level-badge">${esc(level)}</span>
+          <div class="mentor-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Пройдено тем"><i style="width:${pct}%"></i></div>
+          <span class="mu">${pct}% программы</span>
+        </div>
+      </div>
+
+      <div class="mentor-mode ${S.aiStatus.configured ? 'online' : 'local'}">
+        <i class="mentor-dot ${S.aiStatus.configured ? 'online' : ''}"></i>
+        ${modeHtml}
+      </div>
+
+      <div class="mentor-tracks" role="tablist" aria-label="Учебные треки">
+        ${(data.tracks || []).map(t => {
+            const ts = mentorTrackStats(t.id);
+            const on = t.id === tr.id;
+            return `<button type="button" role="tab" aria-selected="${on}" class="mentor-track ${on ? 'on' : ''}" data-a="mentor-track" data-v="${t.id}" data-track="${t.id}">
+              <b>${esc(t.name)}</b>
+              <span>${ts.done}/${ts.total} · ${esc(t.short)}</span>
+            </button>`;
+        }).join('')}
+      </div>
+
+      <div class="mentor-tools">
+        <label class="mentor-search">
+          <span class="mentor-search-ico" aria-hidden="true">${ic('search')}</span>
+          <input id="mentor-search" type="search" value="${esc(m.search || '')}" placeholder="Найти тему: указатели, fetch, аттестация, промпты…" autocomplete="off" aria-label="Поиск по учебным темам">
+        </label>
+        <div id="mentor-search-results" class="mentor-search-results">${renderMentorSearchResults()}</div>
+      </div>
+
+      <div class="mentor-layout">
+        <div class="mentor-rail" role="navigation" aria-label="Темы трека" data-track="${tr.id}">
+          <div class="mentor-rail-head">
+            <span class="kicker">${esc(tr.name)}</span>
+            <span class="mu">${esc(tr.description)}</span>
+          </div>
+          <div class="mentor-topic-list">
+            ${list.map((t, i) => {
+                const isDone = !!m.done[t.id];
+                const on = t.id === topic.id;
+                return `<button type="button" class="mentor-topic ${on ? 'on' : ''} ${isDone ? 'done' : ''}" data-a="mentor-topic" data-v="${esc(t.id)}" aria-current="${on ? 'true' : 'false'}">
+                  <span class="mentor-topic-num">${isDone ? ic('check') : String(i + 1).padStart(2, '0')}</span>
+                  <span class="mentor-topic-copy"><b>${esc(t.title)}</b><small>${esc(t.subtitle)}</small></span>
+                  <span class="mentor-topic-meta"><em>${esc(t.level)}</em><small>${t.minutes} мин</small></span>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <article class="card mentor-guide" data-track="${tr.id}">
+          <div class="mentor-guide-head">
+            <div class="mentor-guide-badges">
+              <span class="bd mentor-bd">${esc(tr.name)}</span>
+              <span class="bd">${esc(topic.level)}</span>
+              <span class="bd">${topic.minutes} мин</span>
+              ${done ? `<span class="bd ok">Пройдено</span>` : ''}
+            </div>
+            <h3>${esc(topic.title)}</h3>
+            <p class="mentor-guide-sub">${esc(topic.subtitle)}</p>
+          </div>
+
+          <div class="mentor-why">
+            <span class="mentor-why-ico" aria-hidden="true">${ic('bulb')}</span>
+            <p>${esc(topic.why)}</p>
+          </div>
+          <p class="mentor-intro">${esc(topic.intro)}</p>
+
+          <ol class="mentor-steps">
+            ${(topic.steps || []).map((s, i) => `<li class="mentor-step">
+              <span class="mentor-step-num">${i + 1}</span>
+              <div class="mentor-step-body">
+                <b>${esc(s.title)}</b>
+                <p>${esc(s.text)}</p>
+                ${s.code ? `<pre class="mentor-code"><code>${esc(s.code)}</code></pre>` : ''}
+              </div>
+            </li>`).join('')}
+          </ol>
+
+          <div class="mentor-practice">
+            <div class="mentor-block-head">
+              <span class="kicker">Практика</span>
+              <span class="mu">5–15 минут</span>
+            </div>
+            <p>${esc(topic.task)}</p>
+          </div>
+
+          ${renderMentorQuiz(topic)}
+
+          <div class="mentor-guide-actions">
+            <button type="button" class="${done ? 'ghost' : 'btn'}" data-a="mentor-done" data-v="${esc(topic.id)}">${done ? 'Вернуть в работу' : 'Отметить пройденной'}</button>
+            <button type="button" class="ghost" data-a="mentor-plan" data-v="${esc(topic.id)}">Запланировать 30 мин</button>
+            <button type="button" class="ghost ${taskExists ? 'is-added' : ''}" data-a="mentor-add-task" data-v="${esc(topic.id)}">${taskExists ? 'Задача уже в списке' : 'Добавить задачу'}</button>
+            <button type="button" class="ghost" data-a="mentor-ask-topic" data-v="${esc(topic.id)}">Спросить наставника</button>
+            <button type="button" class="ghost" data-a="mentor-next" data-v="${esc(topic.id)}">Следующая тема ${ic('arrow')}</button>
+          </div>
+
+          <div class="mentor-sources">
+            <span class="kicker">Источники</span>
+            ${(topic.sources || []).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)} ↗</a>`).join('')}
+          </div>
+        </article>
+      </div>
+    </section>`;
 }
 
 function getAiScenarioInsight(code) {
@@ -3810,21 +4554,25 @@ const V = {
                 : `<button type="button" class="btn" data-a="tab" data-v="tasks">Добавить задание</button>`;
 
         return `
-        <div class="page-head">
+        <div class="page-head ai-head">
           <div>
             <h1>ИИ-помощник</h1>
-            <p class="mu">Задача, расписание и дорога — в одном коротком ответе.</p>
+            <p class="mu">Команды, расписание и дорога — плюс наставник с гайдами и практикой.</p>
           </div>
+          <span class="ai-mode-pill ${S.aiStatus.configured ? 'online' : 'local'}" title="${S.aiStatus.configured ? 'Свободные вопросы отвечает нейросеть' : 'Гайды и ответы по расписанию работают без ключа'}">
+            <i class="mentor-dot ${S.aiStatus.configured ? 'online' : ''}"></i>
+            ${!S.aiStatus.loaded ? 'Проверяю режим…' : S.aiStatus.configured ? `ИИ подключён${S.aiStatus.provider ? ` · ${esc(S.aiStatus.provider)}` : ''}` : 'Локальный режим'}
+          </span>
         </div>
 
         <div class="ai-command">
           <span class="ai-command-ico">${ic('ai')}</span>
-          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: задача" aria-label="Команда ИИ-помощнику">
+          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-помощнику">
           <div class="ai-help-wrap">
-            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Какие команды понимает помощник">?</button>
+            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет помощник">?</button>
             ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
-              <b>Что понимает помощник</b>
-              <p class="mu">Детерминированный парсер: глагол-триггер, тип, день, время и сложность. Без нейросети.</p>
+              <b>Что умеет помощник</b>
+              <p class="mu">Гибрид: команды для задач и событий + учебный наставник. Гайды, поиск и ответы по расписанию работают локально, а свободные вопросы — через ИИ, если на сервере подключён ключ.</p>
               <ul>
                 <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
                 <li><code>напомни…</code> — задача с дедлайном</li>
@@ -3832,11 +4580,12 @@ const V = {
                 <li>День: <code>сегодня</code>, <code>завтра</code>, <code>в пятницу</code>, <code>до воскресенья</code>, <code>20.12</code></li>
                 <li>Время: <code>в 18:00</code>; сложность: <code>легко</code>, <code>сложно</code>, <code>очень сложно</code></li>
                 <li>Предмет: <code>по C++</code>, <code>по математике</code>, <code>по программированию</code></li>
+                <li>Вопросы наставнику: <code>объясни указатели</code>, <code>что у меня сегодня</code>, <code>что делать первым</code></li>
               </ul>
               <span class="ai-help-note">Пример: «Создай задачу подготовиться к коллоквиуму завтра в 18:00».</span>
             </div>` : ''}
           </div>
-          <button type="button" class="btn" data-a="ai-quick-send">Разобрать</button>
+          <button type="button" class="btn" data-a="ai-quick-send">Спросить</button>
         </div>
         <div class="ai-chips">
           <button type="button" class="chip" data-a="ai-example" data-v="Добавь задачу сдать лабу по C++ в пятницу сложно">Лаба по C++ в пятницу</button>
@@ -3844,7 +4593,15 @@ const V = {
           <button type="button" class="chip" data-a="ai-example" data-v="Поставь событие тренировка в среду в 19:00">Тренировка в среду в 19:00</button>
           <button type="button" class="chip" data-a="ai-example" data-v="Напомни сделать отчёт до воскресенья">Отчёт до воскресенья</button>
         </div>
+        <div class="mentor-quick" aria-label="Быстрые вопросы наставнику">
+          <span class="mentor-quick-label">Наставник:</span>
+          <button type="button" class="chip" data-a="mentor-prompt" data-v="Что у меня сегодня?">Что у меня сегодня?</button>
+          <button type="button" class="chip" data-a="mentor-prompt" data-v="Что делать первым?">Что делать первым?</button>
+          <button type="button" class="chip" data-a="mentor-prompt" data-v="Объясни указатели">Объясни указатели</button>
+          <button type="button" class="chip" data-a="mentor-prompt" data-v="Как подготовиться к аттестации?">Подготовка к аттестации</button>
+        </div>
 
+        ${renderMentorChat()}
         ${renderAiCommandResult()}
 
         <div class="card ai-focus">
@@ -3880,7 +4637,9 @@ const V = {
             </button>`).join('')}
         </div>
 
-        ${renderAiScenarioCard()}`;
+        ${renderAiScenarioCard()}
+
+        ${renderMentorHub()}`;
     },
     cal() {
         const m = MONTHS[S.monthIdx] || MONTHS[0];
@@ -4702,7 +5461,7 @@ function askQuestion(rawQ) {
         toast('Введите вопрос для ИИ-помощника');
         return;
     }
-    applyQuickCommand(q);
+    return handleAiInput(q);
 }
 
 const A = {
@@ -4809,6 +5568,7 @@ const A = {
             S.tab = v;
             render(true);
             scrollTo(0, 0);
+            if (v === 'ai' && !S.aiStatus.loaded) loadAiStatus();
             if (v === 'nav') {
                 setTimeout(initInteractiveMap, 50);
                 loadFreeRooms(false);
@@ -4946,12 +5706,152 @@ const A = {
     'ai-quick-send'() {
         const inp = document.getElementById('ai-quick');
         const val = inp ? inp.value : '';
-        applyQuickCommand(val);
+        handleAiInput(val);
     },
     'ai-example'(v) {
         const inp = document.getElementById('ai-quick');
         if (inp) inp.value = v || '';
         applyQuickCommand(v);
+    },
+    'mentor-prompt'(v) {
+        askMentor(v, { scroll: true });
+    },
+    'mentor-clear'() {
+        const m = mentorEnsureState();
+        m.chat = [];
+        m.loading = false;
+        render();
+        toast('Диалог очищен');
+    },
+    'mentor-track'(v) {
+        const tr = mentorTrack(v);
+        const m = mentorEnsureState();
+        m.track = tr.id;
+        const list = (mentorData().topics || []).filter(t => t.track === m.track);
+        const cur = list.find(t => !m.done[t.id]) || list[0] || null;
+        m.topicId = cur ? cur.id : null;
+        m.search = '';
+        saveLocalState();
+        render();
+    },
+    'mentor-topic'(v) {
+        const topic = mentorTopicById(v);
+        if (!topic) return;
+        const m = mentorEnsureState();
+        m.track = topic.track;
+        m.topicId = topic.id;
+        m.search = '';
+        saveLocalState();
+        render();
+        mentorScrollTo('.mentor-guide');
+    },
+    'mentor-quiz'(v) {
+        const parts = String(v || '').split(':');
+        if (parts.length < 3) return;
+        const oi = Number(parts.pop());
+        const qi = Number(parts.pop());
+        const id = parts.join(':');
+        const topic = mentorTopicById(id);
+        if (!topic || !Array.isArray(topic.quiz) || !topic.quiz[qi] || !Number.isInteger(oi)) return;
+        if (oi < 0 || oi >= topic.quiz[qi].options.length) return;
+        const m = mentorEnsureState();
+        const prev = (m.quiz[id] && typeof m.quiz[id] === 'object' && !Array.isArray(m.quiz[id])) ? m.quiz[id] : {};
+        m.quiz[id] = { ...prev, [qi]: oi };
+        saveLocalState();
+        persistSessionToServer();
+        render();
+    },
+    'mentor-done'(v) {
+        const topic = mentorTopicById(v);
+        if (!topic) return;
+        const m = mentorEnsureState();
+        if (m.done[topic.id]) {
+            delete m.done[topic.id];
+            toast(`Тема возвращена в работу: ${topic.title}`);
+        } else {
+            m.done[topic.id] = new Date().toISOString();
+            const list = (mentorData().topics || []).filter(t => t.track === topic.track);
+            const allDone = list.length > 0 && list.every(t => m.done[t.id]);
+            toast(allDone ? `Трек «${mentorTrack(topic.track).name}» пройден!` : `Тема пройдена: ${topic.title}`);
+        }
+        saveLocalState();
+        persistSessionToServer();
+        render();
+    },
+    'mentor-next'(v) {
+        const m = mentorEnsureState();
+        const topic = mentorTopicById(v) || mentorTopicById(m.topicId);
+        if (!topic) return;
+        const list = (mentorData().topics || []).filter(t => t.track === topic.track);
+        if (!list.length) return;
+        const idx = list.findIndex(t => t.id === topic.id);
+        let next = null;
+        for (let step = 1; step <= list.length; step++) {
+            const cand = list[(idx + step) % list.length];
+            if (!m.done[cand.id]) { next = cand; break; }
+        }
+        if (!next) next = list[(idx + 1) % list.length] || topic;
+        m.track = topic.track;
+        m.topicId = next.id;
+        m.search = '';
+        saveLocalState();
+        render();
+        mentorScrollTo('.mentor-guide');
+        toast(`Тема: ${next.title}`);
+    },
+    'mentor-add-task'(v) {
+        const topic = mentorTopicById(v);
+        if (!topic) return;
+        const title = `Пройти тему «${topic.title}»`;
+        const existing = S.tasks.find(k => !k.done && k.t === title);
+        if (existing) return toast('Такая задача уже есть в списке');
+        const tr = mentorTrack(topic.track);
+        S.tasks.push({
+            id: Date.now(),
+            t: title,
+            c: tr.subject || 'Учёба',
+            d: 2,
+            dlIso: isoOfDate(new Date()),
+            dlTime: '23:59',
+            n: 0,
+            lastFeedback: '',
+            done: false,
+            mentorTopic: topic.id
+        });
+        S.aiScenario = 'tasks';
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast(`Задача добавлена: ${title}`);
+    },
+    'mentor-plan'(v) {
+        const topic = mentorTopicById(v);
+        if (!topic) return;
+        const slot = mentorNextSlot(30);
+        if (!slot) return toast('Свободного окна на 30 минут не нашлось');
+        const dup = S.ev.find(e => e && e.k === 'own' && e.src === 'mentor' && e.topicId === topic.id && e.dateIso === slot.iso);
+        if (dup) return toast('Эта тема уже запланирована на этот день');
+        const ev = E(slot.wd, slot.start, slot.end, `Учёба: ${topic.title}`, '', 'own', 0, slot.iso);
+        ev.src = 'mentor';
+        ev.topicId = topic.id;
+        S.ev.push(ev);
+        saveLocalState();
+        persistSessionToServer();
+        render();
+        toast(`${slot.label} ${slot.start}–${slot.end}: ${topic.title}`);
+    },
+    'mentor-ask-topic'(v) {
+        const topic = mentorTopicById(v);
+        if (!topic) return;
+        const m = mentorEnsureState();
+        m.track = topic.track;
+        m.topicId = topic.id;
+        saveLocalState();
+        askMentor(`Объясни тему «${topic.title}» простыми словами и дай короткий пример.`, { scroll: true });
+    },
+    async 'ai-status-refresh'() {
+        await loadAiStatus(true);
+        toast(S.aiStatus.configured ? `ИИ подключён: ${S.aiStatus.provider || 'модель'}` : 'Локальный режим: ключ не подключён');
     },
     'ai-help'() {
         S.aiHelpOpen = !S.aiHelpOpen;
@@ -5638,6 +6538,11 @@ document.addEventListener('input', e => {
             const len = freshInput.value.length;
             freshInput.setSelectionRange(len, len);
         }
+    } else if (e.target.id === 'mentor-search') {
+        const m = mentorEnsureState();
+        m.search = e.target.value || '';
+        const box = document.getElementById('mentor-search-results');
+        if (box) box.innerHTML = renderMentorSearchResults();
     } else if (e.target.id === 'teacher-input') {
         S.teacherInput = e.target.value;
         S.selectedTeacher = e.target.value;
@@ -5865,6 +6770,7 @@ function render(isTabChange = false) {
         document.body.dataset.daypart = ctDaypart();
         syncLogos();
         syncThemeButtons();
+        if (S.tab === 'ai' && !S.aiStatus.loaded) loadAiStatus();
         $('#nav').innerHTML = NAV.map(n => `<button data-a="tab" data-v="${n[0]}" class="${n[0] === S.tab ? 'on' : ''}">${ic(n[0])}<span class="l">${n[1]}</span><span class="s">${n[2]}</span></button>`).join('');
 
         const profBtn = $('#top-profile-btn');
