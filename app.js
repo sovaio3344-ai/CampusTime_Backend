@@ -19,9 +19,8 @@ const TODAY_ISO = isoOfDate(new Date());
 const STORAGE_KEY = 'campustime_state_v1';
 const THEMES = ['light', 'dark', 'obsidian', 'radio'];
 const ACCENT_SWATCHES = [
-    '#FF8A00', '#FF2D55', '#FFA12E', '#EC2550',
-    '#EA580C', '#DB2777', '#F59E0B', '#9164C9',
-    '#2C5BBA', '#0891B2', '#0EA5E9', '#A855F7'
+    '#FF8A00', '#FFC53D', '#84CC16', '#22C55E', '#00BFA6', '#06B6D4',
+    '#3B82F6', '#6366F1', '#8B5CF6', '#D946EF', '#FF2D55', '#94A3B8'
 ];
 const THEME_LABELS = {
     light: 'Светлая',
@@ -2660,7 +2659,7 @@ function buildLocalMentorAnswer(q) {
         return 'Привет! Я наставник CampusTime. Разбираю расписание и задачи, подсказываю по предметам твоей группы: что готовить к следующей паре, какие задачи горят и о чём спросить преподавателя. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
     }
     if (/что ты умеешь|кто ты|что можешь|помощь|команды|как тобой пользоваться/.test(norm)) {
-        return 'Я работаю в двух режимах. Локальный — всегда: расписание, дедлайны, маршрут, подъём и карточки предметов твоей группы (ближайшая пара, чек-лист, задачи, вопросы преподавателю). Нейросетевой — если на сервере добавлен ключ Gemini или OpenRouter: тогда можно задавать любые вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
+        return 'Я отвечаю по расписанию, дедлайнам, маршруту, подъёму и предметам твоей группы: ближайшая пара, чек-лист подготовки, задачи и вопросы преподавателю. А если подключена нейросеть — отвечу и на свободные вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
     }
 
     if (/план на день|распорядок|спланировать день|составь план/.test(norm)) return mentorLocalPlanAnswer();
@@ -2689,7 +2688,7 @@ function buildLocalMentorAnswer(q) {
     if (hits[0]) return mentorSubjectAnswer(hits[0].subject.key);
 
     const first = subjects.find(s => s.next) || subjects[0];
-    return `Я пока в локальном режиме: точно отвечаю по расписанию, задачам, маршруту и предметам твоей группы, без ключа и без интернета.\n\nПопробуй так:\n- «Что у меня сегодня?» — пары и дедлайны\n- «Что делать первым?» — приоритет задач\n- «Во сколько выходить?» — маршрут и подъём\n- ${first ? `«Что по ${first.name}?» — ближайшая пара, задачи и чек-лист` : '«Как подготовиться к аттестации?» — план по предметам'}\n\n${first ? `Карточка «${first.name}» уже открыта ниже, в блоке «Предметы группы».` : 'Предметы группы подгружаются из расписания — загляни в раздел ниже.'}`;
+    return `Точно отвечаю по расписанию, задачам, маршруту и предметам твоей группы.\n\nПопробуй так:\n- «Что у меня сегодня?» — пары и дедлайны\n- «Что делать первым?» — приоритет задач\n- «Во сколько выходить?» — маршрут и подъём\n- ${first ? `«Что по ${first.name}?» — ближайшая пара, задачи и чек-лист` : '«Как подготовиться к аттестации?» — план по предметам'}\n\n${first ? `Карточка «${first.name}» уже открыта ниже, в блоке «Предметы группы».` : 'Предметы группы подгружаются из расписания — загляни в раздел ниже.'}`;
 }
 
 function mentorContextPayload() {
@@ -2832,7 +2831,6 @@ async function askMentor(rawQ, opts = {}) {
     }
 
     let answer = '';
-    let source = 'локальный режим';
     let provider = false;
     let localFallback = false;
     if (S.aiStatus.configured) {
@@ -2850,21 +2848,17 @@ async function askMentor(rawQ, opts = {}) {
             if (res.ok && data && data.ok && typeof data.answer === 'string' && data.answer.trim()) {
                 answer = data.answer.trim();
                 provider = true;
-                source = `ИИ · ${data.provider || S.aiStatus.provider || 'модель'}${data.model ? ` · ${data.model}` : ''}`;
             } else {
                 localFallback = true;
                 if (data && data.code === 'not_configured') {
                     S.aiStatus.configured = false;
                     S.aiStatus.loaded = true;
                 }
-                const note = data && data.code === 'rate_limited'
-                    ? 'Лимит запросов к ИИ исчерпан — отвечаю локально.'
-                    : 'Нейросеть сейчас недоступна — отвечаю локально.';
-                answer = `${note}\n\n${buildLocalMentorAnswer(q)}`;
+                answer = buildLocalMentorAnswer(q);
             }
         } catch (_) {
             localFallback = true;
-            answer = `Не получилось связаться с сервером ИИ — отвечаю локально.\n\n${buildLocalMentorAnswer(q)}`;
+            answer = buildLocalMentorAnswer(q);
         }
     } else {
         localFallback = true;
@@ -2875,7 +2869,6 @@ async function askMentor(rawQ, opts = {}) {
     m.chat.push({
         role: 'assistant',
         text: answer,
-        source,
         provider,
         localFallback,
         ts: Date.now()
@@ -2921,16 +2914,10 @@ function renderMentorSearchResults() {
 function renderMentorChat() {
     const m = mentorEnsureState();
     if (!m.chat.length && !m.loading) return '';
-    const status = !S.aiStatus.loaded
-        ? 'Проверяю режим…'
-        : S.aiStatus.configured
-            ? `Нейросеть на связи${S.aiStatus.provider ? ` · ${S.aiStatus.provider}` : ''}`
-            : 'Локальный режим';
     return `<div class="card mentor-chat" id="mentor-chat">
       <div class="mentor-chat-head">
         <div>
           <span class="kicker">Диалог с наставником</span>
-          <b class="mentor-chat-status"><i class="mentor-dot ${S.aiStatus.configured ? 'online' : ''}"></i>${esc(status)}</b>
         </div>
         <button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>
       </div>
@@ -2939,14 +2926,12 @@ function renderMentorChat() {
           <span class="mentor-msg-avatar" aria-hidden="true">${msg.role === 'user' ? ic('me') : ic('ai')}</span>
           <div class="mentor-msg-body">
             ${msg.role === 'user' ? `<p>${esc(msg.text)}</p>` : mdToSafeHtml(msg.text)}
-            ${msg.role !== 'user' && msg.source ? `<span class="mentor-msg-src">${esc(msg.source)}</span>` : ''}
           </div>
         </div>`).join('')}
         ${m.loading ? `<div class="mentor-msg assistant loading">
           <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
           <div class="mentor-msg-body">
             <span class="mentor-typing" aria-label="Наставник печатает"><i></i><i></i><i></i></span>
-            <span class="mu">${S.aiStatus.configured ? 'Думаю…' : 'Ищу ответ…'}</span>
           </div>
         </div>` : ''}
       </div>
@@ -2956,16 +2941,6 @@ function renderMentorChat() {
 function renderMentorHub() {
     const subjects = mentorSubjects();
     const m = mentorEnsureState();
-    const statusLoaded = S.aiStatus.loaded;
-    const modeHtml = !statusLoaded
-        ? `<span class="bd">Проверяю режим…</span>`
-        : S.aiStatus.configured
-            ? `<span class="bd ok">ИИ подключён</span><span class="mentor-mode-text">${esc(S.aiStatus.provider || 'модель')}${S.aiStatus.model ? ` · ${esc(S.aiStatus.model)}` : ''}. Если ключ перестанет работать, наставник вернётся в локальный режим.</span>`
-            : `<span class="bd">Локальный режим</span><span class="mentor-mode-text">Бесплатно и без ключа: карточки предметов, чек-листы, задачи и ответы по расписанию уже работают. Чтобы включить свободные ответы нейросети, добавьте бесплатный ключ Gemini или OpenRouter в переменные окружения на сервере.</span><button type="button" class="ghost sm" data-a="ai-status-refresh">Проверить</button>`;
-    const modeBlock = `<div class="mentor-mode ${S.aiStatus.configured ? 'online' : 'local'}">
-        <i class="mentor-dot ${S.aiStatus.configured ? 'online' : ''}"></i>
-        ${modeHtml}
-      </div>`;
 
     if (!subjects.length) {
         return `<section class="mentor-hub mentor-subjects" aria-labelledby="mentor-hub-title">
@@ -2976,7 +2951,6 @@ function renderMentorHub() {
               <p>Карточки строятся из реального расписания и задач вашей группы.</p>
             </div>
           </div>
-          ${modeBlock}
           <div class="card mentor-subjects-empty">
             <b>Предметы группы ещё не загрузились</b>
             <p class="mu">Они подтягиваются из расписания Мосполитеха. Если так и осталось пусто — обнови данные.</p>
@@ -3006,8 +2980,6 @@ function renderMentorHub() {
           <span class="mu">${totalDone} из ${totalItems} пунктов подготовки</span>
         </div>
       </div>
-
-      ${modeBlock}
 
       <div class="mentor-tools">
         <label class="mentor-search">
@@ -4735,10 +4707,6 @@ const V = {
             <h1>ИИ-помощник</h1>
             <p class="mu">Команды, расписание, дорога — и наставник по предметам твоей группы.</p>
           </div>
-          <span class="ai-mode-pill ${S.aiStatus.configured ? 'online' : 'local'}" title="${S.aiStatus.configured ? 'Свободные вопросы отвечает нейросеть' : 'Карточки предметов и ответы по расписанию работают без ключа'}">
-            <i class="mentor-dot ${S.aiStatus.configured ? 'online' : ''}"></i>
-            ${!S.aiStatus.loaded ? 'Проверяю режим…' : S.aiStatus.configured ? `ИИ подключён${S.aiStatus.provider ? ` · ${esc(S.aiStatus.provider)}` : ''}` : 'Локальный режим'}
-          </span>
         </div>
 
         <div class="ai-command">
@@ -4748,7 +4716,7 @@ const V = {
             <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет помощник">?</button>
             ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
               <b>Что умеет помощник</b>
-              <p class="mu">Гибрид: команды для задач и событий + наставник по предметам группы. Карточки предметов, чек-листы и ответы по расписанию работают локально, а свободные вопросы — через ИИ, если на сервере подключён ключ.</p>
+              <p class="mu">Понимает команды для задач и событий и отвечает по предметам твоей группы: ближайшая пара, чек-лист подготовки, задачи и вопросы преподавателю.</p>
               <ul>
                 <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
                 <li><code>напомни…</code> — задача с дедлайном</li>
@@ -5267,6 +5235,7 @@ ${renderQuietCard()}
             <div class="dm" style="display:grid; gap:10px;">${headmanControl()}</div>
         </div>
         <button class="btn" style="background:var(--sf); color:var(--tx); box-shadow:none; border:1px solid var(--ln);" data-a="logout">Выйти из аккаунта</button>
+        <a class="me-git-link" href="https://github.com/sovaio3344-ai/CampusTime_Backend" target="_blank" rel="noopener">Исходный код на GitHub ↗</a>
     </div>
  </div>`;
     }
@@ -5978,10 +5947,6 @@ const A = {
         m.subject = s.key;
         saveLocalState();
         askMentor(`Что по предмету «${s.name}»?`, { scroll: true });
-    },
-    async 'ai-status-refresh'() {
-        await loadAiStatus(true);
-        toast(S.aiStatus.configured ? `ИИ подключён: ${S.aiStatus.provider || 'модель'}` : 'Локальный режим: ключ не подключён');
     },
     'ai-help'() {
         S.aiHelpOpen = !S.aiHelpOpen;

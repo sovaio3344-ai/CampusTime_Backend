@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mospoly-portal-v30';
+const CACHE_NAME = 'mospoly-portal-v31';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg', './icon-192.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', event => {

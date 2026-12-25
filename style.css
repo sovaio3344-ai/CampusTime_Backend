@@ -13038,3 +13038,22 @@ html:has(#auth:not([hidden])) body {
         padding: 14px;
     }
 }
+
+.me-git-link {
+    display: block;
+    padding: 4px 6px 2px;
+    text-align: center;
+    color: var(--mu);
+    font-size: 11.5px;
+    line-height: 1.4;
+    text-decoration: none;
+    opacity: 0.72;
+    transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.me-git-link:hover {
+    opacity: 1;
+    color: var(--tx);
+    text-decoration: underline;
+}
+
