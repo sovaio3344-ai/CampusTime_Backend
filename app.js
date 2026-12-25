@@ -368,7 +368,7 @@ function getFirstName(fullName) {
 
 const NAV = [
     ['home', 'Главная', 'Главная'],
-    ['ai', 'ИИ-бро', 'ИИ-бро'],
+    ['ai', 'ИИ-ассистент', 'ИИ'],
     ['cal', 'Расписание', 'Занятия'],
     ['tasks', 'Задания', 'Задания'],
     ['reviews', 'Отзывы', 'Отзывы'],
@@ -2241,7 +2241,7 @@ function applyQuickCommand(raw) {
     toast('Сводка обновлена');
 }
 
-/* ---------- ИИ-бро: локальные ответы + опциональный ИИ ---------- */
+/* ---------- ИИ-ассистент: локальные ответы + опциональный ИИ ---------- */
 const MENTOR_STOP = new Set([
     'что', 'как', 'где', 'кто', 'мне', 'меня', 'тебя', 'это', 'про', 'для', 'или', 'если',
     'можно', 'нужно', 'надо', 'расскажи', 'объясни', 'научи', 'помоги', 'покажи', 'дай',
@@ -2569,10 +2569,10 @@ function buildLocalMentorAnswer(q) {
     if (strongSubject) return mentorSubjectAnswer(hits[0].subject.key);
 
     if (/^(привет|здравствуй|доброе утро|добрый день|добрый вечер|хай|ку|hello|hi)(?:\s|$)/.test(norm)) {
-        return 'Привет! Я ИИ-бро. Разбираю расписание и задачи, подсказываю по предметам твоей группы: когда пары, что горит по дедлайнам и что с учёбой. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
+        return 'Привет! Я ИИ-ассистент. Разбираю расписание и задачи, подсказываю по предметам твоей группы: когда пары, что горит по дедлайнам и что с учёбой. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
     }
     if (/что ты умеешь|кто ты|что можешь|помощь|команды|как тобой пользоваться/.test(norm)) {
-        return 'Я ИИ-бро — отвечаю по расписанию, дедлайнам, маршруту, подъёму и предметам твоей группы. Могу подсказать ближайшую пару, разобрать задачи, посчитать дорогу и рассказать, что делать первым. А если подключена нейросеть — отвечу и на свободные вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
+        return 'Я ИИ-ассистент — отвечаю по расписанию, дедлайнам, маршруту, подъёму и предметам твоей группы. Могу подсказать ближайшую пару, разобрать задачи, посчитать дорогу и рассказать, что делать первым. А если подключена нейросеть — отвечу и на свободные вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
     }
 
     if (/план на день|распорядок|спланировать день|составь план/.test(norm)) return mentorLocalPlanAnswer();
@@ -2723,9 +2723,9 @@ function mentorScrollTo(sel) {
 
 async function askMentor(rawQ, opts = {}) {
     const q = String(rawQ || '').trim();
-    if (!q) return toast('Напиши вопрос ИИ-бро');
+    if (!q) return toast('Напиши вопрос ИИ-ассистенту');
     const m = mentorEnsureState();
-    if (m.loading) return toast('ИИ-бро уже отвечает…');
+    if (m.loading) return toast('ИИ-ассистент уже отвечает…');
     if (S.tab !== 'ai') S.tab = 'ai';
     m.chat.push({ role: 'user', text: q.slice(0, 1500), ts: Date.now() });
     if (m.chat.length > 40) m.chat = m.chat.slice(-40);
@@ -2792,7 +2792,7 @@ async function askMentor(rawQ, opts = {}) {
 
 function handleAiInput(raw) {
     const q = String(raw || '').trim();
-    if (!q) return toast('Напиши команду или вопрос ИИ-бро');
+    if (!q) return toast('Напиши команду или вопрос ИИ-ассистенту');
     const low = q.toLowerCase().replace(/ё/g, 'е');
     const actionVerb = /(?:^|[^а-я])(добавь|добавить|создай|создать|напомни|напомнить|поставь|поставить|запланируй|запланировать|запиши|записать)(?:[^а-я]|$)/.test(low);
     const scenarioOnly = /^(утренний расчет|утренний расчёт|приоритет задач|сводка расписания|маршрут до корпуса)$/.test(low);
@@ -2806,14 +2806,14 @@ function renderMentorChat() {
     return `<div class="card mentor-chat" id="mentor-chat">
       <div class="mentor-chat-head">
         <div>
-          <span class="kicker">Диалог с ИИ-бро</span>
+          <span class="kicker">Диалог с ИИ-ассистентом</span>
         </div>
         ${m.chat.length || m.loading ? `<button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>` : ''}
       </div>
       <div class="mentor-chat-log" aria-live="polite">
         ${empty ? `<div class="mentor-msg assistant ai">
           <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
-          <div class="mentor-msg-body"><p>Привет! Я ИИ-бро. Спроси про пары, дедлайны, дорогу или любой предмет — отвечу по твоему расписанию.</p></div>
+          <div class="mentor-msg-body"><p>Привет! Я ИИ-ассистент. Спроси про пары, дедлайны, дорогу или любой предмет — отвечу по твоему расписанию.</p></div>
         </div>` : m.chat.map(msg => `<div class="mentor-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
           <span class="mentor-msg-avatar" aria-hidden="true">${msg.role === 'user' ? ic('me') : ic('ai')}</span>
           <div class="mentor-msg-body">
@@ -2823,7 +2823,7 @@ function renderMentorChat() {
         ${m.loading ? `<div class="mentor-msg assistant loading">
           <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
           <div class="mentor-msg-body">
-            <span class="mentor-typing" aria-label="ИИ-бро печатает"><i></i><i></i><i></i></span>
+            <span class="mentor-typing" aria-label="ИИ-ассистент печатает"><i></i><i></i><i></i></span>
           </div>
         </div>` : ''}
       </div>
@@ -4391,7 +4391,7 @@ const V = {
                     </div>
                     <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}.</p>` : `<div class="dl">
                         <span class="ico">${ic('tasks')}</span>
-                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или опишите её в командной строке ИИ-бро.</span></div>
+                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или опишите её в командной строке ИИ-ассистента.</span></div>
                     </div>
                     <button type="button" class="btn sm" data-a="tab" data-v="tasks" style="margin-top:12px; width:100%;">+ Добавить задание</button>`}
                 </div>
@@ -4406,8 +4406,8 @@ const V = {
                     <p class="mu" style="font-size:13px; margin:10px 0 0;">${esc(w.p.t)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}</p>
                 </div>` : `
                 <div class="card dark">
-                    <div style="z-index:1"><h2>ИИ-бро</h2><p>Утренний расчёт, приоритет задач и маршрут до корпуса.</p></div>
-                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ИИ-бро">→</button>
+                    <div style="z-index:1"><h2>ИИ-ассистент</h2><p>Утренний расчёт, приоритет задач и маршрут до корпуса.</p></div>
+                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ИИ-ассистента">→</button>
                 </div>`}
             </div>
         </div>`;
@@ -4438,18 +4438,18 @@ const V = {
         return `
         <div class="page-head ai-head">
           <div>
-            <h1>ИИ-бро</h1>
+            <h1>ИИ-ассистент</h1>
             <p class="mu">Расписание, задачи, дорога и предметы — просто спроси.</p>
           </div>
         </div>
 
         <div class="ai-command">
           <span class="ai-command-ico">${ic('ai')}</span>
-          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-бро">
+          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-ассистенту">
           <div class="ai-help-wrap">
-            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет ИИ-бро">?</button>
+            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет ИИ-ассистент">?</button>
             ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
-              <b>Что умеет ИИ-бро</b>
+              <b>Что умеет ИИ-ассистент</b>
               <p class="mu">Понимает команды для задач и событий и отвечает на вопросы: пары и дедлайны, предметы группы, маршрут и подъём.</p>
               <ul>
                 <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
@@ -4458,7 +4458,7 @@ const V = {
                 <li>День: <code>сегодня</code>, <code>завтра</code>, <code>в пятницу</code>, <code>до воскресенья</code>, <code>20.12</code></li>
                 <li>Время: <code>в 18:00</code>; сложность: <code>легко</code>, <code>сложно</code>, <code>очень сложно</code></li>
                 <li>Предмет: <code>по C++</code>, <code>по математике</code>, <code>по программированию</code></li>
-                <li>Вопросы ИИ-бро: <code>что у меня сегодня</code>, <code>что по линейной алгебре</code>, <code>что делать первым</code></li>
+                <li>Вопросы ИИ-ассистенту: <code>что у меня сегодня</code>, <code>что по линейной алгебре</code>, <code>что делать первым</code></li>
               </ul>
               <span class="ai-help-note">Пример: «Создай задачу подготовиться к коллоквиуму завтра в 18:00».</span>
             </div>` : ''}
@@ -4471,8 +4471,8 @@ const V = {
           <button type="button" class="chip" data-a="ai-example" data-v="Поставь событие тренировка в среду в 19:00">Тренировка в среду в 19:00</button>
           <button type="button" class="chip" data-a="ai-example" data-v="Напомни сделать отчёт до воскресенья">Отчёт до воскресенья</button>
         </div>
-        <div class="mentor-quick" aria-label="Быстрые вопросы ИИ-бро">
-          <span class="mentor-quick-label">ИИ-бро:</span>
+        <div class="mentor-quick" aria-label="Быстрые вопросы ИИ-ассистенту">
+          <span class="mentor-quick-label">ИИ-ассистент:</span>
           <button type="button" class="chip" data-a="mentor-prompt" data-v="Что у меня сегодня?">Что у меня сегодня?</button>
           <button type="button" class="chip" data-a="mentor-prompt" data-v="Что делать первым?">Что делать первым?</button>
           <button type="button" class="chip" data-a="mentor-prompt" data-v="${esc(askChipPrompt)}">${esc(askChipLabel)}</button>
@@ -4736,7 +4736,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         </div>` : ''}
         ${renderTaskBulkBar()}
         <div class="task-list">
-          ${list.length ? list.map(k => renderTaskCard(k)).join('') : `<div class="card mu empty-state"><b>${activeCnt ? 'Все задания выполнены' : 'Заданий пока нет'}</b><span>${activeCnt ? 'Отличная работа — активных дедлайнов не осталось.' : 'Нажмите «+ Задание» или опишите работу в командной строке ИИ-бро.'}</span>${activeCnt ? '' : '<button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button>'}</div>`}
+          ${list.length ? list.map(k => renderTaskCard(k)).join('') : `<div class="card mu empty-state"><b>${activeCnt ? 'Все задания выполнены' : 'Заданий пока нет'}</b><span>${activeCnt ? 'Отличная работа — активных дедлайнов не осталось.' : 'Нажмите «+ Задание» или опишите работу в командной строке ИИ-ассистента.'}</span>${activeCnt ? '' : '<button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button>'}</div>`}
         </div>
         ${doneCnt ? `<section class="task-done-section" aria-label="Выполненные задания">
           <div class="task-done-head"><b>Выполнено</b><span class="bd ok">${doneCnt}</span></div>
@@ -5202,7 +5202,7 @@ function renderAuthCard() {
                 <span class="auth-step-label">Учебный портал</span>
             </div>
             <h2 class="auth-title">Добро пожаловать!</h2>
-            <p class="auth-subtitle">Учебный портал студента Московского Политеха: расписание, дедлайны, дорога до корпуса и ИИ-бро — в одном месте.</p>
+            <p class="auth-subtitle">Учебный портал студента Московского Политеха: расписание, дедлайны, дорога до корпуса и ИИ-ассистент — в одном месте.</p>
             ${tabsHtml}
             <div class="auth-steps-mini">
                 <div><span>1</span><b>Выберите свою группу</b><small>Найдите номер в базе Мосполитеха</small></div>
@@ -5335,7 +5335,7 @@ function enterAppWithUser(fullName, groupCode) {
 function askQuestion(rawQ) {
     const q = String(rawQ || '').trim();
     if (!q) {
-        toast('Введите вопрос для ИИ-бро');
+        toast('Введите вопрос для ИИ-ассистента');
         return;
     }
     return handleAiInput(q);
