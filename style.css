@@ -50,18 +50,19 @@
     color-scheme: dark;
 }
 
-/* Изумрудная тема */
-:root[data-theme="forest"] {
-    --bg: #0B1411;
-    --sf: #13211C;
-    --s2: #1B2F28;
-    --tx: #ECFDF5;
-    --mu: #86A599;
-    --ln: #28483E;
-    --blue: #10B981;
-    --blue-light: rgba(16, 185, 129, 0.16);
-    --ok: #34D399;
-    --dk: #050A08;
+/* Тема «Радио» — графит и тёплый оранжевый, в духе radiomedved.ru */
+:root[data-theme="radio"] {
+    --bg: #121212;
+    --sf: #181818;
+    --s2: #282828;
+    --tx: #FFFFFF;
+    --mu: #B3B3B3;
+    --ln: rgba(255, 255, 255, 0.08);
+    --ln-strong: rgba(255, 255, 255, 0.16);
+    --blue: #FFA12E;
+    --blue-light: rgba(255, 161, 46, 0.16);
+    --ok: #4ADE80;
+    --dk: #000000;
     color-scheme: dark;
 }
 
@@ -1720,7 +1721,7 @@ textarea:focus {
 
 :root[data-theme="dark"] .live-map-wrap iframe,
 :root[data-theme="obsidian"] .live-map-wrap iframe,
-:root[data-theme="forest"] .live-map-wrap iframe {
+:root[data-theme="radio"] .live-map-wrap iframe {
     filter: invert(90%) hue-rotate(180deg) brightness(94%) contrast(92%) saturate(85%);
 }
 
@@ -3062,7 +3063,7 @@ input.is-invalid {
 
 :root[data-theme="dark"] .auth-card,
 :root[data-theme="obsidian"] .auth-card,
-:root[data-theme="forest"] .auth-card {
+:root[data-theme="radio"] .auth-card {
     background: color-mix(in srgb, var(--sf) 88%, transparent);
     box-shadow:
         0 24px 70px rgba(0, 0, 0, 0.34),
@@ -3861,7 +3862,7 @@ textarea:focus {
 :root[data-theme="dark"] .auth-card,
 :root[data-theme="light"] .auth-card,
 :root[data-theme="obsidian"] .auth-card,
-:root[data-theme="forest"] .auth-card {
+:root[data-theme="radio"] .auth-card {
     background: var(--sf);
     border: 1px solid var(--ln);
     border-radius: 28px;
@@ -4561,18 +4562,24 @@ html {
     color-scheme: dark;
 }
 
-:root[data-theme="forest"] {
-    --bg: #0C1110;
-    --sf: #131917;
-    --s2: #1A221F;
-    --tx: #F1F5F3;
-    --mu: #8C9A94;
+:root[data-theme="radio"] {
+    --bg: #121212;
+    --sf: #181818;
+    --s2: #282828;
+    --tx: #FFFFFF;
+    --mu: #B3B3B3;
     --ln: rgba(255, 255, 255, 0.08);
-    --ln-strong: rgba(255, 255, 255, 0.15);
-    --acc: #34B38A;
-    --acc2: #34B38A;
-    --rd: #34B38A;
-    --rd-light: rgba(52, 179, 138, 0.12);
+    --ln-strong: rgba(255, 255, 255, 0.16);
+    --acc: #FF8A00;
+    --acc2: #FF2D55;
+    --rd: #FF8A00;
+    --rd-light: rgba(255, 138, 0, 0.14);
+    --pur: #FF2D55;
+    --pur-light: rgba(255, 45, 85, 0.14);
+    --blue: #FFA12E;
+    --blue-light: rgba(255, 161, 46, 0.14);
+    --ok: #4ADE80;
+    --dk: #000000;
     color-scheme: dark;
 }
 
@@ -6960,15 +6967,34 @@ body.modal-open {
     --ln-strong: rgba(255, 255, 255, 0.17);
 }
 
-:root[data-theme="forest"] {
-    --bg: #081110;
-    --sf: #12201D;
-    --s2: #1A2C28;
-    --dk: #040908;
-    --tx: #F1F6F4;
-    --mu: #94A5A0;
+:root[data-theme="radio"] {
+    --bg: #121212;
+    --sf: #181818;
+    --s2: #282828;
+    --dk: #000000;
+    --tx: #FFFFFF;
+    --mu: #B3B3B3;
     --ln: rgba(255, 255, 255, 0.085);
-    --ln-strong: rgba(255, 255, 255, 0.17);
+    --ln-strong: rgba(255, 255, 255, 0.16);
+    --acc: #FF8A00;
+    --acc2: #FF2D55;
+    --rd: #FF8A00;
+    --rd-light: rgba(255, 138, 0, 0.14);
+    --pur: #FF2D55;
+    --pur-light: rgba(255, 45, 85, 0.14);
+    --blue: #FFA12E;
+    --blue-light: rgba(255, 161, 46, 0.15);
+    --ok: #4ADE80;
+    --c-class: #FFA12E;
+    --c-deadline: #FF2D55;
+    --c-lab: #FF8A00;
+    --c-event: #34D399;
+    --c-exam: #C084FC;
+    --c-class-tx: #FFD2A6;
+    --c-deadline-tx: #FF9FB0;
+    --c-lab-tx: #FFC69A;
+    --c-event-tx: #86EFAC;
+    --c-exam-tx: #D8B4FE;
 }
 
 html {
@@ -12694,5 +12720,321 @@ html:has(#auth:not([hidden])) body {
     .mentor-chat * {
         transition: none !important;
         animation: none !important;
+    }
+}
+
+/* ==========================================================================
+   Тема «Радио» — финальные переопределения поверх базовой системы
+   ========================================================================== */
+:root[data-theme="radio"] {
+    --acc2: color-mix(in srgb, var(--acc) 55%, #FF2D55);
+    --rd: var(--acc);
+    --rd-light: color-mix(in srgb, var(--acc) 14%, transparent);
+    --pur: var(--acc2);
+    --pur-light: color-mix(in srgb, var(--acc2) 14%, transparent);
+    --blue: #FFA12E;
+    --blue-light: rgba(255, 161, 46, 0.16);
+}
+
+:root[data-theme="radio"] aside {
+    background: #000000 !important;
+}
+
+/* ==========================================================================
+   Лёгкий снег на фоне (в духе radiomedved.ru)
+   ========================================================================== */
+.snow-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+    pointer-events: none;
+}
+
+:root[data-ambient="calm"] .snow-canvas {
+    opacity: 0;
+}
+
+/* ==========================================================================
+   Наставник по предметам группы
+   ========================================================================== */
+.mentor-subject-card {
+    gap: 13px;
+}
+
+.mentor-subject-card .mentor-guide-head h3 {
+    overflow-wrap: anywhere;
+}
+
+.mentor-subjects .mentor-rail {
+    --mt: var(--acc2);
+}
+
+.mentor-subject {
+    padding: 9px;
+    gap: 8px;
+}
+
+.mentor-subject .mentor-topic-copy b {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.mentor-subject .mentor-topic-copy small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mentor-subject .mentor-topic-meta {
+    gap: 3px;
+}
+
+.mentor-subjects-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 18px;
+}
+
+.mentor-subjects-empty b {
+    font-size: 15px;
+    line-height: 1.3;
+}
+
+.mentor-subjects-empty p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.mentor-next-class {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 11px 13px;
+    border: 1px solid color-mix(in srgb, var(--mt) 26%, var(--ln));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--mt) 6%, var(--s2));
+}
+
+.mentor-next-class.empty {
+    display: block;
+    border-color: var(--ln);
+    background: var(--s2);
+}
+
+.mentor-next-class.empty .mu {
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.mentor-next-when {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.mentor-next-when .kicker {
+    color: var(--mu);
+}
+
+.mentor-next-when b {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+}
+
+.mentor-next-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mentor-next-meta .link {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.mentor-checklist,
+.mentor-upcoming,
+.mentor-subj-tasks,
+.mentor-questions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.mentor-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.mentor-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 11px;
+    text-align: left;
+    border: 1px solid var(--ln);
+    border-radius: 11px;
+    background: var(--sf);
+    color: var(--tx);
+    font-family: inherit;
+    font-size: 13.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mentor-check:hover {
+    border-color: var(--ln-strong);
+    background: var(--s2);
+}
+
+.mentor-check-box {
+    display: grid;
+    place-items: center;
+    width: 21px;
+    height: 21px;
+    flex: none;
+    border: 1.5px solid var(--ln-strong);
+    border-radius: 7px;
+    background: var(--s2);
+    color: transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.mentor-check-box svg {
+    width: 13px;
+    height: 13px;
+}
+
+.mentor-check.on {
+    border-color: color-mix(in srgb, var(--ok) 38%, var(--ln));
+    background: color-mix(in srgb, var(--ok) 7%, var(--sf));
+}
+
+.mentor-check.on .mentor-check-box {
+    border-color: var(--ok);
+    background: var(--ok);
+    color: #06130c;
+}
+
+.mentor-check.on .mentor-check-text {
+    color: var(--mu);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+}
+
+.mentor-class-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mentor-class-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 5px 9px;
+    border: 1px solid var(--ln);
+    border-radius: 999px;
+    background: var(--s2);
+    color: var(--mu);
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+
+.mentor-class-chip b {
+    color: var(--tx);
+    font-weight: 600;
+}
+
+.mentor-task-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.mentor-task {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 9px 11px;
+    text-align: left;
+    border: 1px solid var(--ln);
+    border-radius: 10px;
+    background: var(--sf);
+    color: var(--tx);
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mentor-task:hover {
+    border-color: var(--ln-strong);
+    background: var(--s2);
+}
+
+.mentor-task b {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.mentor-task small {
+    color: var(--mu);
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+
+.mentor-empty-line {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.mentor-q-list {
+    margin: 0;
+    padding: 0 0 0 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    color: color-mix(in srgb, var(--tx) 86%, var(--mu));
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.mentor-q-list li::marker {
+    color: var(--acc2);
+}
+
+@media (max-width: 768px) {
+    .mentor-next-class {
+        align-items: flex-start;
+    }
+
+    .mentor-check {
+        font-size: 13px;
+        padding: 9px 10px;
+    }
+
+    .mentor-subjects-empty {
+        padding: 14px;
     }
 }
