@@ -1800,15 +1800,7 @@ function wakeInfo() {
     const tmr = new Date();
     tmr.setDate(tmr.getDate() + 1);
     const p = dayPairsForIso(isoOfDate(tmr))[0];
-    if (!p) return null;
-    const baseWay = baseTravelMins();
-    const minsWay = travelMins();
-    const res = S.off ? 20 : 10;
-    const prep = [20, 30, 40, 60].includes(+S.prepMins) ? +S.prepMins : 40;
-    const rawDep = mins(p.s) - minsWay - res;
-    const dep = floor5(rawDep);
-    const up = floor5(dep - prep);
-    return { p, baseWay, minsWay, res, dep, up, prep };
+    return p ? mentorDayTiming(p) : null;
 }
 
 function workloadHours() {
@@ -2258,7 +2250,10 @@ const MENTOR_STOP = new Set([
     'самое', 'самый', 'самые', 'немного', 'кратко', 'просто', 'простыми', 'словами', 'пример',
     'примеры', 'сегодня', 'завтра', 'вечером', 'утром', 'сейчас', 'потом', 'день', 'дни',
     'неделя', 'неделю', 'месяц', 'тема', 'тему', 'темы', 'пара', 'пары', 'паре', 'занятие',
-    'занятия', 'предмет', 'предмету', 'предмета', 'подготовка', 'подготовке', 'аттестации'
+    'занятия', 'предмет', 'предмету', 'предмета', 'подготовка', 'подготовке', 'аттестации',
+    'во', 'сколько', 'выходить', 'выход', 'выйти', 'выезжать', 'подъем', 'вставать',
+    'будильник', 'послезавтра', 'когда', 'первая', 'ближайшая', 'дорога', 'маршрут',
+    'добраться', 'ехать', 'корпус', 'успею', 'опоздаю', 'сейчас', 'можно', 'который'
 ]);
 let _aiStatusPromise = null;
 
@@ -2279,6 +2274,7 @@ function mentorEnsureState() {
     if (typeof m.search !== 'string') m.search = '';
     if (!Array.isArray(m.chat)) m.chat = [];
     if (typeof m.loading !== 'boolean') m.loading = false;
+    if (typeof m.expanded !== 'boolean') m.expanded = false;
     return m;
 }
 
@@ -2380,8 +2376,19 @@ function mentorDayLabel(iso) {
     const now = new Date();
     if (iso === isoOfDate(now)) return 'Сегодня';
     if (iso === isoOfDate(addDays(now, 1))) return 'Завтра';
+    if (iso === isoOfDate(addDays(now, 2))) return 'Послезавтра';
     const d = parseIsoDate(iso);
     return `${DAYS_SHORT[(d.getDay() + 6) % 7]}, ${fmtDayMonth(iso)}`;
+}
+
+function mentorScheduleLoaded() {
+    return Object.keys(S.baseStudyDays || {}).length > 0 || Object.keys(S.remoteStudyDays || {}).length > 0;
+}
+
+function mentorStartLabel() {
+    if (S.dormId === 'geo') return 'Ваше местоположение';
+    if (S.dormId === 'home') return S.customHome ? `Дом (${S.customHome})` : 'Дом';
+    return getDorm().name;
 }
 
 function mentorTypeShort(ty) {
@@ -2400,14 +2407,14 @@ function mentorSearchSubjects(q, list) {
     const arr = Array.isArray(list) ? list : mentorSubjects();
     const norm = mentorNorm(q);
     if (!norm) return [];
-    const words = [...new Set(norm.split(/\s+/).filter(w => w.length >= 2 && !MENTOR_STOP.has(w)))];
-    const stems = [...new Set(words.map(mentorStem).filter(st => st.length >= 2))];
+    const words = [...new Set(norm.split(/\s+/).filter(w => w.length >= 3 && !MENTOR_STOP.has(w)))];
+    const stems = [...new Set(words.map(mentorStem).filter(st => st.length >= 3))];
     if (!stems.length) return [];
     return arr.map(s => {
         const nameN = mentorNorm(s.name);
         const teacherN = mentorNorm((s.teachers || []).join(' '));
-        const nameWords = nameN.split(/\s+/).filter(Boolean).map(mentorStem);
-        const teacherWords = teacherN.split(/\s+/).filter(Boolean).map(mentorStem);
+        const nameWords = nameN.split(/\s+/).filter(w => w.length >= 3).map(mentorStem);
+        const teacherWords = teacherN.split(/\s+/).filter(w => w.length >= 3).map(mentorStem);
         let matched = 0;
         let score = 0;
         stems.forEach(st => {
@@ -2482,17 +2489,120 @@ function mentorSubjectAnswer(subjectKey) {
     return lines.join('\n');
 }
 
+function mentorDayTiming(p) {
+    const baseWay = baseTravelMins();
+    const minsWay = travelMins();
+    const res = S.off ? 20 : 10;
+    const prep = [20, 30, 40, 60].includes(+S.prepMins) ? +S.prepMins : 40;
+    const rawDep = mins(p.s) - minsWay - res;
+    const dep = floor5(rawDep);
+    const up = floor5(dep - prep);
+    return { p, baseWay, minsWay, res, dep, up, prep };
+}
+
+function mentorDayOffsetFromText(norm) {
+    if (/(?:^|\s)послезавтра(?:\s|$)/.test(norm)) return 2;
+    if (/(?:^|\s)завтра(?:\s|$)/.test(norm)) return 1;
+    if (/(?:^|\s)сегодня(?:\s|$)/.test(norm)) return 0;
+    const nowWd = (new Date().getDay() + 6) % 7;
+    const rules = [
+        [/(?:^|\s)(понедельник|понедельника|понедельнику|понедельникам)(?:\s|$)/, 0],
+        [/(?:^|\s)(вторник|вторника|вторнику|вторникам)(?:\s|$)/, 1],
+        [/(?:^|\s)(среда|среду|среды|средам)(?:\s|$)/, 2],
+        [/(?:^|\s)(четверг|четверга|четвергу|четвергам)(?:\s|$)/, 3],
+        [/(?:^|\s)(пятница|пятницу|пятницы|пятницам)(?:\s|$)/, 4],
+        [/(?:^|\s)(суббота|субботу|субботы|субботам)(?:\s|$)/, 5],
+        [/(?:^|\s)(воскресенье|воскресенья|воскресенью|воскресеньям)(?:\s|$)/, 6]
+    ];
+    for (const [re, wd] of rules) {
+        if (re.test(norm)) return (wd - nowWd + 7) % 7;
+    }
+    return null;
+}
+
+function mentorFindClassDay(startOff, endOff) {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    for (let off = startOff; off <= endOff; off++) {
+        const iso = isoOfDate(addDays(now, off));
+        const pairs = dayPairsForIso(iso);
+        const list = off === 0 ? pairs.filter(p => mins(p.e) > nowMin) : pairs;
+        if (list.length) return { off, iso, pairs, list };
+    }
+    return null;
+}
+
+function mentorLocalExitAnswer(offset = null) {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    let found;
+    if (offset != null) {
+        const iso = isoOfDate(addDays(now, offset));
+        const pairs = dayPairsForIso(iso);
+        const list = offset === 0 ? pairs.filter(p => mins(p.e) > nowMin) : pairs;
+        found = { off: offset, iso, pairs, list };
+    } else {
+        found = mentorFindClassDay(0, 8);
+    }
+    if (!found) {
+        return mentorScheduleLoaded()
+            ? 'В ближайшие дни пар в расписании нет — выходить никуда не нужно.'
+            : 'Расписание группы ещё не загрузилось — открой вкладку «Расписание» и спроси ещё раз.';
+    }
+    const { off, iso, list } = found;
+    const title = mentorDayLabel(iso);
+    if (!list.length) {
+        let next = null;
+        for (let o = off + 1; o <= off + 8; o++) {
+            next = mentorFindClassDay(o, o);
+            if (next) break;
+        }
+        let out = off === 0 ? 'Сегодня пар больше нет — выходить не нужно.' : `${title} пар нет — выходить не нужно.`;
+        if (next) {
+            const np = next.list[0];
+            const t = mentorDayTiming(np);
+            out += ` Ближайшая пара — ${mentorDayLabel(next.iso).toLowerCase()}, ${np.s}, «${String(np.t).split(' · ')[0]}»${np.r ? ` (${np.r})` : ''}. Выходить в ${fmt(t.dep)}, подъём в ${fmt(t.up)}.`;
+        } else if (!mentorScheduleLoaded()) {
+            out = 'Расписание группы ещё не загрузилось — открой вкладку «Расписание» и спроси ещё раз.';
+        }
+        return out;
+    }
+    const p = list[0];
+    const t = mentorDayTiming(p);
+    const lines = [`${title} первая пара — «${String(p.t).split(' · ')[0]}» в ${p.s}${p.r ? ` (${p.r})` : ''}.`];
+    lines.push(`Выходить в ${fmt(t.dep)}, подъём в ${fmt(t.up)}.`);
+    lines.push(`Маршрут: ${mentorStartLabel()} → ${getCampus().name}, ~${t.baseWay} мин + ${SAFETY_BUFFER} мин буфер = ${t.minsWay} мин, сборы ${t.prep} мин.`);
+    if (off === 0 && t.dep <= nowMin) lines.push('Выходить уже пора — если ещё не вышел, собирайся быстрее.');
+    if (off === 0 && mins(p.s) <= nowMin) lines.push('Первая пара уже идёт или скоро начнётся — уточни время в расписании.');
+    return lines.join('\n');
+}
+
 function mentorLocalDayAnswer(iso, label) {
     const pairs = dayPairsForIso(iso);
-    let out = `${label}: `;
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const isToday = iso === isoOfDate(now);
+    const subjectName = p => String(p.t || '').split(' · ')[0];
+    let out;
     if (pairs.length) {
-        out += `занятий ${pairs.length}.\n` + pairs.map(p => `- ${p.s}–${p.e} — ${p.t}${p.r ? ` (${p.r})` : ''}${p.ty ? ` · ${p.ty}` : ''}`).join('\n');
+        const first = pairs[0];
+        const last = pairs[pairs.length - 1];
+        const countTxt = `${pairs.length} ${pl(pairs.length, ['занятие', 'занятия', 'занятий'])}`;
+        const upcoming = isToday ? pairs.find(p => mins(p.e) > nowMin) : null;
+        if (isToday && !upcoming) out = `${label}: ${countTxt}, занятия уже закончились.`;
+        else if (isToday) out = `${label}: ${countTxt}, ближайшая — ${upcoming.s}–${upcoming.e} «${subjectName(upcoming)}»${upcoming.r ? ` (${upcoming.r})` : ''}.`;
+        else out = `${label}: ${countTxt}, ${first.s}–${last.e}.`;
+        out += '\n' + pairs.map(p => `- ${p.s}–${p.e} — ${subjectName(p)}${p.r ? ` (${p.r})` : ''}${p.ty ? ` · ${p.ty}` : ''}`).join('\n');
     } else {
-        out += 'занятий нет (если расписание ещё не загрузилось — открой вкладку «Расписание»).';
+        out = `${label}: занятий нет.`;
+        const off = Math.round((parseIsoDate(iso) - parseIsoDate(isoOfDate(now))) / 86400000);
+        const next = mentorFindClassDay(Math.max(1, off + 1), Math.max(1, off + 8));
+        if (next) out += ` Ближайшие занятия — ${mentorDayLabel(next.iso).toLowerCase()}, ${next.list[0].s} («${subjectName(next.list[0])}»).`;
+        else if (!mentorScheduleLoaded()) out = 'Расписание группы ещё не загрузилось — открой вкладку «Расписание» и спроси ещё раз.';
     }
     const due = S.tasks.filter(k => !k.done && k.dlIso === iso);
     if (due.length) {
-        out += `\n\nДедлайны на этот день:\n` + due.map(k => `- «${k.t}» (${k.c}) — до ${k.dlTime || '23:59'}, ~${est(k)} ч`).join('\n');
+        out += `\n\nДедлайны:\n` + due.map(k => `- «${k.t}» (${k.c}) — до ${k.dlTime || '23:59'}, ~${est(k)} ч`).join('\n');
     } else {
         out += '\n\nЗадач с дедлайном на этот день нет.';
     }
@@ -2551,26 +2661,21 @@ function mentorLocalExamAnswer() {
     return lines.join('\n');
 }
 
-function mentorLocalRouteAnswer() {
+function mentorLocalRouteAnswer(offset = null) {
     const camp = getCampus();
     const base = baseTravelMins();
     const total = travelMins();
-    const w = wakeInfo();
-    let out = `Дорога от ${fromLabel()} до ${camp.name} (${camp.addr}, ${camp.metro}) занимает около ${base} мин. С буфером ${SAFETY_BUFFER} мин закладывай ${total} мин.`;
-    if (w) {
-        out += `\n\nЗавтра первая пара — «${w.p.t}» в ${w.p.s}${w.p.r ? ` (${w.p.r})` : ''}. Выходить нужно в ${fmt(w.dep)}, вставать в ${fmt(w.up)} (сборы ${w.prep} мин, резерв ${w.res} мин).`;
-    } else {
-        out += '\n\nНа завтра занятий в расписании нет, так что ранний подъём не нужен.';
-    }
+    let out = `Маршрут: ${mentorStartLabel()} → ${camp.name} (${camp.addr}, ${camp.metro}) — около ${base} мин. С буфером ${SAFETY_BUFFER} мин закладывай ${total} мин.`;
+    out += `\n\n${mentorLocalExitAnswer(offset)}`;
     return out;
 }
 
 function buildLocalMentorAnswer(q) {
     const norm = mentorNorm(q);
     const subjects = mentorSubjects();
+    const dayOff = mentorDayOffsetFromText(norm);
     const hits = mentorSearchSubjects(q, subjects);
-    const strongSubject = hits[0] && (hits[0].ratio >= 0.6 || hits[0].score >= 8);
-    if (strongSubject) return mentorSubjectAnswer(hits[0].subject.key);
+    const strongSubject = hits[0] && hits[0].score >= 4 && (hits[0].ratio >= 0.6 || hits[0].score >= 8);
 
     if (/^(привет|здравствуй|доброе утро|добрый день|добрый вечер|хай|ку|hello|hi)(?:\s|$)/.test(norm)) {
         return 'Привет! Я ИИ-ассистент. Разбираю расписание и задачи, подсказываю по предметам твоей группы: когда пары, что горит по дедлайнам и что с учёбой. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
@@ -2580,29 +2685,26 @@ function buildLocalMentorAnswer(q) {
     }
 
     if (/план на день|распорядок|спланировать день|составь план/.test(norm)) return mentorLocalPlanAnswer();
-
     if (/что делать|первым|приоритет|дедлайн|сдать|успеть|задани|задач|фокус/.test(norm)) return mentorLocalTasksAnswer();
-
     if (/аттестац|сесси|экзамен|зачет|зачёт/.test(norm)) return mentorLocalExamAnswer();
 
-    if (/что у меня|расписан|пары|пара|занят|когда первая|во сколько|сегодня|завтра/.test(norm)) {
-        const now = new Date();
-        const todayIso = isoOfDate(now);
-        const tomorrowIso = isoOfDate(addDays(now, 1));
-        if (/завтра/.test(norm) && !/сегодня/.test(norm)) {
-            const w = wakeInfo();
-            let out = mentorLocalDayAnswer(tomorrowIso, 'Завтра');
-            if (w) out += `\n\nПодъём в ${fmt(w.up)}, выход в ${fmt(w.dep)}.`;
-            return out;
+    if (/маршрут|дорог|добрат|доехать|ехать|корпус|как добраться/.test(norm)) return mentorLocalRouteAnswer(dayOff);
+    if (/выход|выйти|выходить|выезжать|подъем|вставать|будильник|собираться|успею|опоздаю/.test(norm)) return mentorLocalExitAnswer(dayOff);
+    if (/когда.*(первая|ближайшая).*пара|во сколько.*(первая|начина)/.test(norm)) return mentorLocalExitAnswer(dayOff);
+
+    const wantsDay = /что у меня|расписан|(?:^|\s)(пара|пары|паре|пару|занятие|занятия|занятий)(?:\s|$)|занят|сколько пар|какие пары|планы на/.test(norm) || dayOff != null;
+    if (strongSubject && /что по|по предмету|про предмет|что у меня по/.test(norm)) return mentorSubjectAnswer(hits[0].subject.key);
+    if (wantsDay) {
+        const iso = isoOfDate(addDays(new Date(), dayOff == null ? 0 : dayOff));
+        const out = mentorLocalDayAnswer(iso, mentorDayLabel(iso));
+        if (dayOff === 1 && dayPairsForIso(iso).length) {
+            const t = mentorDayTiming(dayPairsForIso(iso)[0]);
+            return `${out}\n\nПодъём в ${fmt(t.up)}, выход в ${fmt(t.dep)}.`;
         }
-        return mentorLocalDayAnswer(todayIso, 'Сегодня');
+        return out;
     }
-
-    if (/маршрут|дорог|добраться|корпус|ехать|выход|выйти|подъем|вставать|будильник/.test(norm)) {
-        return mentorLocalRouteAnswer();
-    }
-
-    if (hits[0]) return mentorSubjectAnswer(hits[0].subject.key);
+    if (strongSubject) return mentorSubjectAnswer(hits[0].subject.key);
+    if (/во сколько/.test(norm)) return mentorLocalExitAnswer(dayOff);
 
     const first = subjects.find(s => s.next) || subjects[0];
     return `Точно отвечаю по расписанию, задачам, маршруту и предметам твоей группы.\n\nПопробуй так:\n- «Что у меня сегодня?» — пары и дедлайны\n- «Что делать первым?» — приоритет задач\n- «Во сколько выходить?» — маршрут и подъём\n- ${first ? `«Что по ${first.name}?» — ближайшая пара и задачи` : '«Что у меня завтра?» — пары и дедлайны'}\n\nНапиши вопрос своими словами — отвечу.`;
@@ -2735,6 +2837,7 @@ async function askMentor(rawQ, opts = {}) {
     m.chat.push({ role: 'user', text: q.slice(0, 1500), ts: Date.now() });
     if (m.chat.length > 40) m.chat = m.chat.slice(-40);
     m.loading = true;
+    m.expanded = false;
     if (S.tab === 'ai') {
         m.openAnim = wasEmpty;
         render();
@@ -2812,11 +2915,20 @@ function handleAiInput(raw) {
 function renderMentorDialog() {
     const m = mentorEnsureState();
     if (!m.chat.length && !m.loading) return '';
+    const total = m.chat.length;
+    const tail = m.loading ? 1 : 2;
+    const shown = m.expanded || total <= tail ? m.chat : m.chat.slice(-tail);
+    const hidden = total - shown.length;
+    const canToggle = total > 2 || m.expanded;
     return `<div class="ai-dialog ${m.openAnim ? 'opening' : ''}" id="mentor-chat">
       <div class="ai-dialog-inner">
         <div class="ai-dialog-panel">
           <div class="ai-dialog-log" aria-live="polite">
-            ${m.chat.map(msg => `<div class="ai-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
+            ${canToggle ? `<button type="button" class="ai-history-toggle ${m.expanded ? 'on' : ''}" data-a="mentor-expand" aria-expanded="${m.expanded}">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${m.expanded ? 'M6 10l6 6 6-6' : 'M6 14l6-6 6 6'}"/></svg>
+              <span>${m.expanded ? 'Свернуть' : `Показать историю · ${hidden}`}</span>
+            </button>` : ''}
+            ${shown.map(msg => `<div class="ai-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
               <div class="mentor-msg-body">${msg.role === 'user' ? `<p>${esc(msg.text)}</p>` : mdToSafeHtml(msg.text)}</div>
             </div>`).join('')}
             ${m.loading ? `<div class="ai-msg assistant loading">
@@ -5598,10 +5710,17 @@ const A = {
     'mentor-prompt'(v) {
         askMentor(v, { scroll: true });
     },
+    'mentor-expand'() {
+        const m = mentorEnsureState();
+        m.expanded = !m.expanded;
+        render();
+        if (!m.expanded) mentorScrollTo('#mentor-chat .ai-dialog-foot', 'end');
+    },
     'mentor-clear'() {
         const m = mentorEnsureState();
         m.chat = [];
         m.loading = false;
+        m.expanded = false;
         render();
         toast('Диалог очищен');
     },
