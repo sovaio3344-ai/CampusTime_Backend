@@ -368,7 +368,7 @@ function getFirstName(fullName) {
 
 const NAV = [
     ['home', 'Главная', 'Главная'],
-    ['ai', 'ИИ-помощник', 'План'],
+    ['ai', 'ИИ-бро', 'ИИ-бро'],
     ['cal', 'Расписание', 'Занятия'],
     ['tasks', 'Задания', 'Задания'],
     ['reviews', 'Отзывы', 'Отзывы'],
@@ -2241,7 +2241,7 @@ function applyQuickCommand(raw) {
     toast('Сводка обновлена');
 }
 
-/* ---------- Наставник по предметам группы (локально + опциональный ИИ) ---------- */
+/* ---------- ИИ-бро: локальные ответы + опциональный ИИ ---------- */
 const MENTOR_STOP = new Set([
     'что', 'как', 'где', 'кто', 'мне', 'меня', 'тебя', 'это', 'про', 'для', 'или', 'если',
     'можно', 'нужно', 'надо', 'расскажи', 'объясни', 'научи', 'помоги', 'покажи', 'дай',
@@ -2334,69 +2334,6 @@ function mentorScheduleIndex() {
     return idx;
 }
 
-function mentorPrepChecks(subject) {
-    const next = subject && subject.next;
-    const ty = String(next && next.ty || '').toLowerCase();
-    if (!next) {
-        return [
-            { id: 'topics', label: 'Найти список тем к аттестации в СДО' },
-            { id: 'debts', label: 'Проверить долги по лабам и практикам' },
-            { id: 'questions', label: 'Записать вопросы преподавателю' },
-            { id: 'plan', label: 'Разбить подготовку на 3–4 подхода' }
-        ];
-    }
-    if (/лаб/.test(ty)) {
-        return [
-            { id: 'method', label: 'Найти методичку и требования к работе' },
-            { id: 'blank', label: 'Подготовить заготовку кода или отчёта' },
-            { id: 'device', label: 'Взять ноутбук, зарядку и флешку' },
-            { id: 'questions', label: 'Записать 1–2 вопроса по прошлой работе' }
-        ];
-    }
-    if (/практ|семинар|упражн/.test(ty)) {
-        return [
-            { id: 'hw', label: 'Сделать домашнее задание к паре' },
-            { id: 'notes', label: 'Повторить конспект прошлой пары' },
-            { id: 'debts', label: 'Проверить, нет ли долгов по предмету' },
-            { id: 'questions', label: 'Записать вопросы по непонятным темам' }
-        ];
-    }
-    if (/лекц/.test(ty)) {
-        return [
-            { id: 'notes', label: 'Просмотреть конспект прошлой лекции за 5 минут' },
-            { id: 'theme', label: 'Посмотреть тему следующей лекции в СДО' },
-            { id: 'questions', label: 'Записать 2–3 вопроса преподавателю' }
-        ];
-    }
-    if (/экзам|зачет|зачёт|аттестац|дифф/.test(ty)) {
-        return [
-            { id: 'list', label: 'Уточнить список тем и формат аттестации' },
-            { id: 'debts', label: 'Закрыть долги по лабам и практикам' },
-            { id: 'plan', label: 'Разбить подготовку на 3–4 подхода' },
-            { id: 'questions', label: 'Записать вопросы преподавателю заранее' }
-        ];
-    }
-    return [
-        { id: 'notes', label: 'Проверить конспект прошлого занятия' },
-        { id: 'hw', label: 'Сделать домашнее задание, если задавали' },
-        { id: 'questions', label: 'Записать вопросы преподавателю' }
-    ];
-}
-
-function mentorPrepKey(subject) {
-    return `${subject.key}|${subject.next ? `${subject.next.iso}|${subject.next.s}` : 'prep'}`;
-}
-
-function mentorPrepState(subject) {
-    const m = mentorEnsureState();
-    const key = mentorPrepKey(subject);
-    const raw = m.checks[key];
-    const doneMap = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const items = mentorPrepChecks(subject).map(it => ({ ...it, done: !!doneMap[it.id] }));
-    const done = items.filter(it => it.done).length;
-    return { key, items, done, total: items.length, pct: items.length ? Math.round((done / items.length) * 100) : 0 };
-}
-
 function mentorSubjects() {
     const idx = mentorScheduleIndex();
     const map = new Map();
@@ -2419,7 +2356,6 @@ function mentorSubjects() {
     const list = [...map.values()];
     list.forEach(s => {
         s.tasks = S.tasks.filter(k => !k.done && mentorSubjectMatch(k.c, s.key));
-        s.prep = mentorPrepState(s);
     });
     list.sort((a, b) => {
         if (a.next && b.next) return a.next.iso.localeCompare(b.next.iso) || a.next.s.localeCompare(b.next.s) || a.name.localeCompare(b.name, 'ru');
@@ -2525,9 +2461,6 @@ function mentorNextSlot(lenMin = 30) {
 function mentorSubjectAnswer(subjectKey) {
     const subject = mentorSubjectByKey(subjectKey);
     if (!subject) return '';
-    const m = mentorEnsureState();
-    m.subject = subject.key;
-    const prep = subject.prep;
     const lines = [`Предмет «${subject.name}».`];
     if (subject.teachers.length) lines.push(`Преподаватель: ${subject.teachers.join(', ').replace(/\.+$/, '')}.`);
     if (subject.next) {
@@ -2542,8 +2475,6 @@ function mentorSubjectAnswer(subjectKey) {
     } else {
         lines.push('', 'Активных задач по предмету нет.');
     }
-    lines.push('', `Чек-лист подготовки (${prep.done}/${prep.total}):`, ...prep.items.map(it => `- ${it.done ? '✓' : '○'} ${it.label}`));
-    lines.push('', 'Карточка предмета открыта ниже, в блоке «Предметы группы».');
     return lines.join('\n');
 }
 
@@ -2567,7 +2498,7 @@ function mentorLocalDayAnswer(iso, label) {
 function mentorLocalTasksAnswer() {
     const open = ranked();
     if (!open.length) {
-        return 'Активных заданий нет. Добавь задачу командой вроде «Добавь задачу сдать лабу по C++ в пятницу сложно» или открой карточку предмета ниже и нажми «Добавить задачу по предмету».';
+        return 'Активных заданий нет. Добавь задачу командой вроде «Добавь задачу сдать лабу по C++ в пятницу сложно».';
     }
     const top = open.slice(0, 3).map(k => {
         const p = prio(k);
@@ -2585,8 +2516,6 @@ function mentorLocalPlanAnswer() {
     const todayIso = isoOfDate(new Date());
     const pairs = dayPairsForIso(todayIso);
     const open = ranked();
-    const subjects = mentorSubjects();
-    const subj = subjects.find(s => s.prep.done < s.prep.total) || subjects[0] || null;
     const slot = mentorNextSlot(30);
     const lines = ['План на сегодня:'];
     if (pairs.length) lines.push(`1. Пары: ${pairs[0].s}–${pairs[pairs.length - 1].e}, первая — «${pairs[0].t}»${pairs[0].r ? ` (${pairs[0].r})` : ''}.`);
@@ -2600,11 +2529,7 @@ function mentorLocalPlanAnswer() {
     } else {
         lines.push('2. Задач нет — добавь дедлайн на вкладке «Задания».');
     }
-    if (subj) {
-        const left = Math.max(0, subj.prep.total - subj.prep.done);
-        lines.push(`3. Учёба: «${subj.name}» — ${left ? `осталось ${left} ${pl(left, ['пункт', 'пункта', 'пунктов'])} чек-листа` : 'чек-лист уже закрыт'} на 25–30 минут${slot ? `, свободное окно ${slot.label.toLowerCase()} ${slot.start}–${slot.end}` : ''}.`);
-    }
-    lines.push('\nВ карточке предмета ниже можно нажать «Подготовка 30 мин в календарь» — блок появится в расписании.');
+    if (slot) lines.push(`\nСвободное окно на 30 минут: ${slot.label.toLowerCase()} ${slot.start}–${slot.end}.`);
     return lines.join('\n');
 }
 
@@ -2618,7 +2543,7 @@ function mentorLocalExamAnswer() {
     } else {
         lines.push('', 'Активных задач по предметам нет.');
     }
-    lines.push('', 'В каждой карточке ниже есть чек-лист и вопросы преподавателю. Начни с предмета, где меньше всего закрыто пунктов. Уточни у преподавателя список тем и формат аттестации — в СДО обычно выкладывают вопросы или литературу.');
+    lines.push('', 'Уточни у преподавателя список тем и формат аттестации — в СДО обычно выкладывают вопросы или литературу. А если нужен разбор по предмету — спроси «Что по …?».');
     return lines.join('\n');
 }
 
@@ -2644,10 +2569,10 @@ function buildLocalMentorAnswer(q) {
     if (strongSubject) return mentorSubjectAnswer(hits[0].subject.key);
 
     if (/^(привет|здравствуй|доброе утро|добрый день|добрый вечер|хай|ку|hello|hi)(?:\s|$)/.test(norm)) {
-        return 'Привет! Я наставник CampusTime. Разбираю расписание и задачи, подсказываю по предметам твоей группы: что готовить к следующей паре и какие задачи горят. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
+        return 'Привет! Я ИИ-бро. Разбираю расписание и задачи, подсказываю по предметам твоей группы: когда пары, что горит по дедлайнам и что с учёбой. Напиши, например: «Что у меня сегодня?» или «Что по линейной алгебре?».';
     }
     if (/что ты умеешь|кто ты|что можешь|помощь|команды|как тобой пользоваться/.test(norm)) {
-        return 'Я отвечаю по расписанию, дедлайнам, маршруту, подъёму и предметам твоей группы: ближайшая пара, чек-лист подготовки, задачи и вопросы преподавателю. А если подключена нейросеть — отвечу и на свободные вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
+        return 'Я ИИ-бро — отвечаю по расписанию, дедлайнам, маршруту, подъёму и предметам твоей группы. Могу подсказать ближайшую пару, разобрать задачи, посчитать дорогу и рассказать, что делать первым. А если подключена нейросеть — отвечу и на свободные вопросы по учёбе.\n\nКоманды для задач и событий: «Добавь задачу сдать лабу по C++ в пятницу сложно», «Напомни сделать отчёт до воскресенья», «Поставь событие тренировка в среду в 19:00».';
     }
 
     if (/план на день|распорядок|спланировать день|составь план/.test(norm)) return mentorLocalPlanAnswer();
@@ -2676,7 +2601,7 @@ function buildLocalMentorAnswer(q) {
     if (hits[0]) return mentorSubjectAnswer(hits[0].subject.key);
 
     const first = subjects.find(s => s.next) || subjects[0];
-    return `Точно отвечаю по расписанию, задачам, маршруту и предметам твоей группы.\n\nПопробуй так:\n- «Что у меня сегодня?» — пары и дедлайны\n- «Что делать первым?» — приоритет задач\n- «Во сколько выходить?» — маршрут и подъём\n- ${first ? `«Что по ${first.name}?» — ближайшая пара, задачи и чек-лист` : '«Как подготовиться к аттестации?» — план по предметам'}\n\n${first ? `Карточка «${first.name}» уже открыта ниже, в блоке «Предметы группы».` : 'Предметы группы подгружаются из расписания — загляни в раздел ниже.'}`;
+    return `Точно отвечаю по расписанию, задачам, маршруту и предметам твоей группы.\n\nПопробуй так:\n- «Что у меня сегодня?» — пары и дедлайны\n- «Что делать первым?» — приоритет задач\n- «Во сколько выходить?» — маршрут и подъём\n- ${first ? `«Что по ${first.name}?» — ближайшая пара и задачи` : '«Что у меня завтра?» — пары и дедлайны'}\n\nНапиши вопрос своими словами — отвечу.`;
 }
 
 function mentorContextPayload() {
@@ -2684,25 +2609,19 @@ function mentorContextPayload() {
         const now = new Date();
         const todayIso = isoOfDate(now);
         const tomorrowIso = isoOfDate(addDays(now, 1));
-        const m = mentorEnsureState();
         const subjects = mentorSubjects();
-        const cur = subjects.find(s => s.key === m.subject) || null;
         const pairsLine = iso => {
             const list = dayPairsForIso(iso);
             return list.length ? list.map(p => `${p.s}-${p.e} ${p.t}${p.r ? ` (${p.r})` : ''}`).join('; ') : 'занятий нет';
         };
         const tasksLine = ranked().slice(0, 6).map(k => `${k.t} [${k.c}; срок ${dlT(k)}; ~${est(k)} ч]`).join('; ') || 'задач нет';
         const subjList = subjects.map(s => `${s.name}${s.teachers.length ? ` (${s.teachers.join(', ')})` : ''}${s.next ? `, след. пара ${mentorDayLabel(s.next.iso)} ${s.next.s}-${s.next.e}${s.next.ty ? ` (${s.next.ty})` : ''}` : ', пар в расписании нет'}`).join('; ');
-        const curLine = cur
-            ? `${cur.name}${cur.teachers.length ? `, преподаватель ${cur.teachers.join(', ')}` : ''}; ближайшие пары: ${cur.classes.slice(0, 3).map(c => `${mentorDayLabel(c.iso)} ${c.s}-${c.e}${c.ty ? ` ${c.ty}` : ''}${c.room ? ` (${c.room})` : ''}`).join('; ') || 'нет'}; задачи: ${cur.tasks.map(k => `${k.t} [срок ${dlT(k)}]`).join('; ') || 'нет'}; чек-лист: ${cur.prep.items.map(i => `${i.done ? '[x]' : '[ ]'} ${i.label}`).join('; ')}`
-            : 'не выбран';
         const lines = [
             `Пользователь: студент Московского Политеха, группа ${S.group || 'не указана'}.`,
             `Сейчас: ${now.toLocaleString('ru-RU')}.`,
             `Сегодня (${todayIso}) пары: ${pairsLine(todayIso)}.`,
             `Завтра (${tomorrowIso}) пары: ${pairsLine(tomorrowIso)}.`,
             `Предметы группы (реальные из расписания): ${subjList || 'пока не загрузились'}.`,
-            `Открытый предмет: ${curLine}.`,
             `Активные задачи: ${tasksLine}.`,
             `Корпус: ${getCampus().name}; дорога от ${fromLabel()}: ~${baseTravelMins()} мин.`
         ];
@@ -2804,9 +2723,9 @@ function mentorScrollTo(sel) {
 
 async function askMentor(rawQ, opts = {}) {
     const q = String(rawQ || '').trim();
-    if (!q) return toast('Напиши вопрос наставнику');
+    if (!q) return toast('Напиши вопрос ИИ-бро');
     const m = mentorEnsureState();
-    if (m.loading) return toast('Наставник уже отвечает…');
+    if (m.loading) return toast('ИИ-бро уже отвечает…');
     if (S.tab !== 'ai') S.tab = 'ai';
     m.chat.push({ role: 'user', text: q.slice(0, 1500), ts: Date.now() });
     if (m.chat.length > 40) m.chat = m.chat.slice(-40);
@@ -2873,7 +2792,7 @@ async function askMentor(rawQ, opts = {}) {
 
 function handleAiInput(raw) {
     const q = String(raw || '').trim();
-    if (!q) return toast('Напиши команду или вопрос наставнику');
+    if (!q) return toast('Напиши команду или вопрос ИИ-бро');
     const low = q.toLowerCase().replace(/ё/g, 'е');
     const actionVerb = /(?:^|[^а-я])(добавь|добавить|создай|создать|напомни|напомнить|поставь|поставить|запланируй|запланировать|запиши|записать)(?:[^а-я]|$)/.test(low);
     const scenarioOnly = /^(утренний расчет|утренний расчёт|приоритет задач|сводка расписания|маршрут до корпуса)$/.test(low);
@@ -2881,36 +2800,21 @@ function handleAiInput(raw) {
     return askMentor(q);
 }
 
-function renderMentorSearchResults() {
-    const m = mentorEnsureState();
-    const q = String(m.search || '').trim();
-    if (!q) return '';
-    const hits = mentorSearchSubjects(q).slice(0, 6);
-    if (!hits.length) {
-        return `<div class="mentor-search-empty"><span class="mu">По запросу «${esc(q)}» предмет не нашёлся. Попробуй название предмета или фамилию преподавателя: «линейная алгебра», «Шурыгин».</span></div>`;
-    }
-    return `<div class="mentor-search-list">${hits.map(({ subject }) => {
-        const nextTxt = subject.next ? `${mentorDayLabel(subject.next.iso)}, ${subject.next.s}–${subject.next.e}` : 'пар пока нет';
-        const teachers = subject.teachers.length ? subject.teachers.join(', ') : 'Преподаватель не указан';
-        return `<button type="button" class="mentor-search-hit" data-a="mentor-subject" data-v="${esc(subject.key)}">
-          <span class="mentor-search-hit-copy"><b>${esc(subject.name)}</b><small>${esc(teachers)}</small></span>
-          <span class="mentor-search-hit-meta">${esc(nextTxt)}</span>
-        </button>`;
-    }).join('')}</div>`;
-}
-
 function renderMentorChat() {
     const m = mentorEnsureState();
-    if (!m.chat.length && !m.loading) return '';
+    const empty = !m.chat.length && !m.loading;
     return `<div class="card mentor-chat" id="mentor-chat">
       <div class="mentor-chat-head">
         <div>
-          <span class="kicker">Диалог с наставником</span>
+          <span class="kicker">Диалог с ИИ-бро</span>
         </div>
-        <button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>
+        ${m.chat.length || m.loading ? `<button type="button" class="ghost sm" data-a="mentor-clear">Очистить</button>` : ''}
       </div>
       <div class="mentor-chat-log" aria-live="polite">
-        ${m.chat.map(msg => `<div class="mentor-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
+        ${empty ? `<div class="mentor-msg assistant ai">
+          <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
+          <div class="mentor-msg-body"><p>Привет! Я ИИ-бро. Спроси про пары, дедлайны, дорогу или любой предмет — отвечу по твоему расписанию.</p></div>
+        </div>` : m.chat.map(msg => `<div class="mentor-msg ${msg.role === 'user' ? 'user' : 'assistant'} ${msg.provider ? 'ai' : 'local'}">
           <span class="mentor-msg-avatar" aria-hidden="true">${msg.role === 'user' ? ic('me') : ic('ai')}</span>
           <div class="mentor-msg-body">
             ${msg.role === 'user' ? `<p>${esc(msg.text)}</p>` : mdToSafeHtml(msg.text)}
@@ -2919,159 +2823,11 @@ function renderMentorChat() {
         ${m.loading ? `<div class="mentor-msg assistant loading">
           <span class="mentor-msg-avatar" aria-hidden="true">${ic('ai')}</span>
           <div class="mentor-msg-body">
-            <span class="mentor-typing" aria-label="Наставник печатает"><i></i><i></i><i></i></span>
+            <span class="mentor-typing" aria-label="ИИ-бро печатает"><i></i><i></i><i></i></span>
           </div>
         </div>` : ''}
       </div>
     </div>`;
-}
-
-function renderMentorHub() {
-    const subjects = mentorSubjects();
-    const m = mentorEnsureState();
-
-    if (!subjects.length) {
-        return `<section class="mentor-hub mentor-subjects" aria-labelledby="mentor-hub-title">
-          <div class="mentor-hero">
-            <div class="mentor-hero-copy">
-              <span class="kicker">Предметы группы ${esc(S.group || '')}</span>
-              <h2 id="mentor-hub-title">Подготовка к парам</h2>
-              <p>Карточки строятся из реального расписания и задач вашей группы.</p>
-            </div>
-          </div>
-          <div class="card mentor-subjects-empty">
-            <b>Предметы группы ещё не загрузились</b>
-            <p class="mu">Они подтягиваются из расписания Мосполитеха. Если так и осталось пусто — обнови данные.</p>
-            <button type="button" class="btn sm" data-a="mentor-refresh">Обновить предметы</button>
-          </div>
-        </section>`;
-    }
-
-    if (!subjects.some(s => s.key === m.subject)) m.subject = subjects[0].key;
-    const subj = subjects.find(s => s.key === m.subject) || subjects[0];
-    const prep = subj.prep;
-    const totalDone = subjects.reduce((n, s) => n + s.prep.done, 0);
-    const totalItems = subjects.reduce((n, s) => n + s.prep.total, 0);
-    const pct = totalItems ? Math.round((totalDone / totalItems) * 100) : 0;
-    const withNext = subjects.filter(s => s.next).length;
-
-    return `<section class="mentor-hub mentor-subjects" aria-labelledby="mentor-hub-title">
-      <div class="mentor-hero">
-        <div class="mentor-hero-copy">
-          <span class="kicker">Предметы группы ${esc(S.group || '')}</span>
-          <h2 id="mentor-hub-title">Подготовка к парам <span class="mu">· ${subjects.length} ${pl(subjects.length, ['предмет', 'предмета', 'предметов'])}</span></h2>
-          <p>Карточки собраны из реального расписания и твоих задач. Выбери предмет: что подготовить к следующей паре, чек-лист, вопросы преподавателю и дедлайны.</p>
-        </div>
-        <div class="mentor-level">
-          <span class="mentor-level-badge">${pct}% готово</span>
-          <div class="mentor-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Готовность чек-листов"><i style="width:${pct}%"></i></div>
-          <span class="mu">${totalDone} из ${totalItems} пунктов подготовки</span>
-        </div>
-      </div>
-
-      <div class="mentor-tools">
-        <label class="mentor-search">
-          <span class="mentor-search-ico" aria-hidden="true">${ic('search')}</span>
-          <input id="mentor-search" type="search" value="${esc(m.search || '')}" placeholder="Найти предмет или преподавателя: линейная алгебра, Шурыгин…" autocomplete="off" aria-label="Поиск по предметам группы">
-        </label>
-        <div id="mentor-search-results" class="mentor-search-results">${renderMentorSearchResults()}</div>
-      </div>
-
-      <div class="mentor-layout">
-        <div class="mentor-rail" role="navigation" aria-label="Предметы группы ${esc(S.group || '')}">
-          <div class="mentor-rail-head">
-            <span class="kicker">${esc(S.group || '')}</span>
-            <span class="mu">${withNext} с парами · ${subjects.length} ${pl(subjects.length, ['предмет', 'предмета', 'предметов'])}</span>
-          </div>
-          <div class="mentor-topic-list">
-            ${subjects.map((s, i) => {
-                const on = s.key === subj.key;
-                const allDone = s.prep.total > 0 && s.prep.done >= s.prep.total;
-                const label = s.next ? `${mentorDayLabel(s.next.iso)}, ${s.next.s}` : 'пар пока нет';
-                const typeLabel = s.next ? (mentorTypeShort(s.next.ty) || 'Пара') : 'Без пар';
-                return `<button type="button" class="mentor-topic mentor-subject ${on ? 'on' : ''} ${allDone ? 'done' : ''}" data-a="mentor-subject" data-v="${esc(s.key)}" aria-current="${on ? 'true' : 'false'}">
-                  <span class="mentor-topic-num">${allDone ? ic('check') : String(i + 1).padStart(2, '0')}</span>
-                  <span class="mentor-topic-copy"><b>${esc(s.name)}</b><small>${esc(label)}${s.tasks.length ? ` · ${s.tasks.length} ${pl(s.tasks.length, ['задача', 'задачи', 'задач'])}` : ''}</small></span>
-                  <span class="mentor-topic-meta"><em>${esc(typeLabel)}</em><small>${s.prep.done}/${s.prep.total}</small></span>
-                </button>`;
-            }).join('')}
-          </div>
-        </div>
-
-        <article class="card mentor-guide mentor-subject-card">
-          <div class="mentor-guide-head">
-            <div class="mentor-guide-badges">
-              <span class="bd mentor-bd">${esc(S.group || '')}</span>
-              ${subj.next ? `<span class="bd">${esc(subj.next.ty || mentorTypeShort(subj.next.ty) || 'Пара')}</span>` : `<span class="bd">Пар пока нет</span>`}
-              ${subj.tasks.length ? `<span class="bd w">${subj.tasks.length} ${pl(subj.tasks.length, ['задача', 'задачи', 'задач'])}</span>` : ''}
-              ${prep.total && prep.done >= prep.total ? `<span class="bd ok">Чек-лист готов</span>` : ''}
-            </div>
-            <h3>${esc(subj.name)}</h3>
-            <p class="mentor-guide-sub">${subj.teachers.length ? `Преподаватель: ${esc(subj.teachers.join(', '))}` : 'Преподаватель появится, когда в расписании будут пары'}</p>
-          </div>
-
-          ${subj.next ? `<div class="mentor-next-class">
-            <div class="mentor-next-when">
-              <span class="kicker">Ближайшая пара</span>
-              <b>${esc(mentorDayLabel(subj.next.iso))}, ${esc(subj.next.s)}–${esc(subj.next.e)}</b>
-            </div>
-            <div class="mentor-next-meta">
-              ${subj.next.ty ? `<span class="bd">${esc(subj.next.ty)}</span>` : ''}
-              ${subj.next.room ? `<span class="bd">${esc(subj.next.room)}</span>` : ''}
-              ${subj.next.link ? `<a class="link" href="${esc(subj.next.link)}" target="_blank" rel="noopener">Ссылка на занятие ↗</a>` : ''}
-            </div>
-          </div>` : `<div class="mentor-next-class empty"><span class="mu">В загруженном расписании пар по этому предмету нет — загляни в СДО или уточни у преподавателя.</span></div>`}
-
-          <div class="mentor-why">
-            <span class="mentor-why-ico" aria-hidden="true">${ic('bulb')}</span>
-            <p>${subj.next ? `Следующая пара — ${esc((mentorTypeShort(subj.next.ty) || 'занятие').toLowerCase())} ${esc(mentorDayLabel(subj.next.iso).toLowerCase())}. Отметь пункты ниже, чтобы не прийти неподготовленным.` : 'Пар в расписании пока нет, поэтому чек-лист помогает держать предмет в поле зрения и готовиться к аттестации.'}</p>
-          </div>
-
-          <div class="mentor-checklist">
-            <div class="mentor-block-head">
-              <span class="kicker">${subj.next ? 'Что сделать до пары' : 'Что сделать по предмету'}</span>
-              <span class="mu">${prep.done}/${prep.total} готово</span>
-            </div>
-            <div class="mentor-checks" role="group" aria-label="Чек-лист подготовки">
-              ${prep.items.map(it => `<button type="button" class="mentor-check ${it.done ? 'on' : ''}" data-a="mentor-check" data-v="${esc(prep.key)}" data-i="${esc(it.id)}" aria-pressed="${it.done}">
-                <span class="mentor-check-box" aria-hidden="true">${it.done ? ic('check') : ''}</span>
-                <span class="mentor-check-text">${esc(it.label)}</span>
-              </button>`).join('')}
-            </div>
-          </div>
-
-          ${subj.classes.length > 1 ? `<div class="mentor-upcoming">
-            <span class="kicker">Дальше в расписании</span>
-            <div class="mentor-class-list">
-              ${subj.classes.slice(1, 4).map(c => `<span class="mentor-class-chip"><b>${esc(mentorDayLabel(c.iso))}</b> ${esc(c.s)}–${esc(c.e)}${c.ty ? ` · ${esc(mentorTypeShort(c.ty))}` : ''}${c.room ? ` · ${esc(c.room)}` : ''}</span>`).join('')}
-            </div>
-          </div>` : ''}
-
-          <div class="mentor-subj-tasks">
-            <div class="mentor-block-head">
-              <span class="kicker">Твои задачи по предмету</span>
-              <span class="mu">${subj.tasks.length ? `${subj.tasks.length} в работе` : 'активных нет'}</span>
-            </div>
-            ${subj.tasks.length
-                ? `<div class="mentor-task-list">${subj.tasks.slice(0, 4).map(k => {
-                    const p = prio(k);
-                    return `<button type="button" class="mentor-task" data-a="tab" data-v="tasks">
-                      <b>${esc(k.t)}</b>
-                      <small>${esc(dlT(k))} · ~${est(k)} ч · ${esc(p.lbl)}</small>
-                    </button>`;
-                }).join('')}</div>`
-                : `<p class="mu mentor-empty-line">Дедлайнов по предмету нет. Если задали работу — добавь её, и она появится здесь с приоритетом и сроком.</p>`}
-          </div>
-
-          <div class="mentor-guide-actions">
-            <button type="button" class="btn" data-a="mentor-subject-task" data-v="${esc(subj.key)}">Добавить задачу по предмету</button>
-            <button type="button" class="ghost" data-a="mentor-subject-plan" data-v="${esc(subj.key)}">Подготовка 30 мин в календарь</button>
-            <button type="button" class="ghost" data-a="mentor-ask-subject" data-v="${esc(subj.key)}">Спросить наставника ${ic('arrow')}</button>
-            <button type="button" class="ghost" data-a="tab" data-v="cal">Открыть расписание</button>
-          </div>
-        </article>
-      </div>
-    </section>`;
 }
 
 function getAiScenarioInsight(code) {
@@ -4635,7 +4391,7 @@ const V = {
                     </div>
                     <p class="mu" style="margin:12px 0 0;font-size:13px">${esc(p.lbl)}. Начать не позже: ${esc(p.start)}.</p>` : `<div class="dl">
                         <span class="ico">${ic('tasks')}</span>
-                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или опишите её в командной строке ИИ-помощника.</span></div>
+                        <div><b>Заданий пока нет</b><br><span class="mu" style="font-size:13px">Добавьте работу или опишите её в командной строке ИИ-бро.</span></div>
                     </div>
                     <button type="button" class="btn sm" data-a="tab" data-v="tasks" style="margin-top:12px; width:100%;">+ Добавить задание</button>`}
                 </div>
@@ -4650,8 +4406,8 @@ const V = {
                     <p class="mu" style="font-size:13px; margin:10px 0 0;">${esc(w.p.t)}${w.p.r ? ` · ${esc(w.p.r)}` : ''}</p>
                 </div>` : `
                 <div class="card dark">
-                    <div style="z-index:1"><h2>ИИ-помощник</h2><p>Утренний расчёт, приоритет задач и маршрут до корпуса.</p></div>
-                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ИИ-помощника">→</button>
+                    <div style="z-index:1"><h2>ИИ-бро</h2><p>Утренний расчёт, приоритет задач и маршрут до корпуса.</p></div>
+                    <button class="go" data-a="tab" data-v="ai" aria-label="Открыть ИИ-бро">→</button>
                 </div>`}
             </div>
         </div>`;
@@ -4682,19 +4438,19 @@ const V = {
         return `
         <div class="page-head ai-head">
           <div>
-            <h1>ИИ-помощник</h1>
-            <p class="mu">Команды, расписание, дорога — и наставник по предметам твоей группы.</p>
+            <h1>ИИ-бро</h1>
+            <p class="mu">Расписание, задачи, дорога и предметы — просто спроси.</p>
           </div>
         </div>
 
         <div class="ai-command">
           <span class="ai-command-ico">${ic('ai')}</span>
-          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-помощнику">
+          <input id="ai-quick" type="text" autocomplete="off" placeholder="Например: добавь задачу… или спроси: что у меня завтра?" aria-label="Команда или вопрос ИИ-бро">
           <div class="ai-help-wrap">
-            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет помощник">?</button>
+            <button type="button" class="ai-help-btn" data-a="ai-help" aria-label="Подсказки по командам" aria-expanded="${S.aiHelpOpen}" title="Что умеет ИИ-бро">?</button>
             ${S.aiHelpOpen ? `<div class="ai-help-pop" role="dialog" aria-label="Подсказки по командам">
-              <b>Что умеет помощник</b>
-              <p class="mu">Понимает команды для задач и событий и отвечает по предметам твоей группы: ближайшая пара, чек-лист подготовки, задачи и вопросы преподавателю.</p>
+              <b>Что умеет ИИ-бро</b>
+              <p class="mu">Понимает команды для задач и событий и отвечает на вопросы: пары и дедлайны, предметы группы, маршрут и подъём.</p>
               <ul>
                 <li><code>добавь задачу…</code> / <code>создай задачу…</code> — новая задача</li>
                 <li><code>напомни…</code> — задача с дедлайном</li>
@@ -4702,7 +4458,7 @@ const V = {
                 <li>День: <code>сегодня</code>, <code>завтра</code>, <code>в пятницу</code>, <code>до воскресенья</code>, <code>20.12</code></li>
                 <li>Время: <code>в 18:00</code>; сложность: <code>легко</code>, <code>сложно</code>, <code>очень сложно</code></li>
                 <li>Предмет: <code>по C++</code>, <code>по математике</code>, <code>по программированию</code></li>
-                <li>Вопросы наставнику: <code>что у меня сегодня</code>, <code>что по линейной алгебре</code>, <code>что делать первым</code></li>
+                <li>Вопросы ИИ-бро: <code>что у меня сегодня</code>, <code>что по линейной алгебре</code>, <code>что делать первым</code></li>
               </ul>
               <span class="ai-help-note">Пример: «Создай задачу подготовиться к коллоквиуму завтра в 18:00».</span>
             </div>` : ''}
@@ -4715,12 +4471,12 @@ const V = {
           <button type="button" class="chip" data-a="ai-example" data-v="Поставь событие тренировка в среду в 19:00">Тренировка в среду в 19:00</button>
           <button type="button" class="chip" data-a="ai-example" data-v="Напомни сделать отчёт до воскресенья">Отчёт до воскресенья</button>
         </div>
-        <div class="mentor-quick" aria-label="Быстрые вопросы наставнику">
-          <span class="mentor-quick-label">Наставник:</span>
+        <div class="mentor-quick" aria-label="Быстрые вопросы ИИ-бро">
+          <span class="mentor-quick-label">ИИ-бро:</span>
           <button type="button" class="chip" data-a="mentor-prompt" data-v="Что у меня сегодня?">Что у меня сегодня?</button>
           <button type="button" class="chip" data-a="mentor-prompt" data-v="Что делать первым?">Что делать первым?</button>
           <button type="button" class="chip" data-a="mentor-prompt" data-v="${esc(askChipPrompt)}">${esc(askChipLabel)}</button>
-          <button type="button" class="chip" data-a="mentor-prompt" data-v="Как подготовиться к аттестации?">Подготовка к аттестации</button>
+          <button type="button" class="chip" data-a="mentor-prompt" data-v="Во сколько выходить?">Во сколько выходить?</button>
         </div>
 
         ${renderMentorChat()}
@@ -4759,9 +4515,7 @@ const V = {
             </button>`).join('')}
         </div>
 
-        ${renderAiScenarioCard()}
-
-        ${renderMentorHub()}`;
+        ${renderAiScenarioCard()}`;
     },
     cal() {
         const m = MONTHS[S.monthIdx] || MONTHS[0];
@@ -4982,7 +4736,7 @@ ${S.form ? `<div class="card form-card" style="margin-bottom:18px">
         </div>` : ''}
         ${renderTaskBulkBar()}
         <div class="task-list">
-          ${list.length ? list.map(k => renderTaskCard(k)).join('') : `<div class="card mu empty-state"><b>${activeCnt ? 'Все задания выполнены' : 'Заданий пока нет'}</b><span>${activeCnt ? 'Отличная работа — активных дедлайнов не осталось.' : 'Нажмите «+ Задание» или опишите работу в командной строке ИИ-помощника.'}</span>${activeCnt ? '' : '<button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button>'}</div>`}
+          ${list.length ? list.map(k => renderTaskCard(k)).join('') : `<div class="card mu empty-state"><b>${activeCnt ? 'Все задания выполнены' : 'Заданий пока нет'}</b><span>${activeCnt ? 'Отличная работа — активных дедлайнов не осталось.' : 'Нажмите «+ Задание» или опишите работу в командной строке ИИ-бро.'}</span>${activeCnt ? '' : '<button type="button" class="btn sm" data-a="task-form">+ Добавить задание</button>'}</div>`}
         </div>
         ${doneCnt ? `<section class="task-done-section" aria-label="Выполненные задания">
           <div class="task-done-head"><b>Выполнено</b><span class="bd ok">${doneCnt}</span></div>
@@ -5448,7 +5202,7 @@ function renderAuthCard() {
                 <span class="auth-step-label">Учебный портал</span>
             </div>
             <h2 class="auth-title">Добро пожаловать!</h2>
-            <p class="auth-subtitle">Цифровой помощник студента Московского Политеха: расписание, дедлайны и дорога до корпуса — в одном месте.</p>
+            <p class="auth-subtitle">Учебный портал студента Московского Политеха: расписание, дедлайны, дорога до корпуса и ИИ-бро — в одном месте.</p>
             ${tabsHtml}
             <div class="auth-steps-mini">
                 <div><span>1</span><b>Выберите свою группу</b><small>Найдите номер в базе Мосполитеха</small></div>
@@ -5581,7 +5335,7 @@ function enterAppWithUser(fullName, groupCode) {
 function askQuestion(rawQ) {
     const q = String(rawQ || '').trim();
     if (!q) {
-        toast('Введите вопрос для ИИ-помощника');
+        toast('Введите вопрос для ИИ-бро');
         return;
     }
     return handleAiInput(q);
@@ -5845,86 +5599,6 @@ const A = {
         m.loading = false;
         render();
         toast('Диалог очищен');
-    },
-    'mentor-subject'(v) {
-        const s = mentorSubjectByKey(v);
-        if (!s) return;
-        const m = mentorEnsureState();
-        m.subject = s.key;
-        m.search = '';
-        saveLocalState();
-        render();
-        mentorScrollTo('.mentor-subject-card');
-    },
-    'mentor-check'(v, el) {
-        const prepKey = String(v || '');
-        const itemId = el && el.dataset ? String(el.dataset.i || '') : '';
-        if (!prepKey || !itemId) return;
-        const m = mentorEnsureState();
-        const prev = (m.checks[prepKey] && typeof m.checks[prepKey] === 'object' && !Array.isArray(m.checks[prepKey])) ? m.checks[prepKey] : {};
-        const next = { ...prev };
-        if (next[itemId]) delete next[itemId];
-        else next[itemId] = true;
-        if (Object.keys(next).length) m.checks[prepKey] = next;
-        else delete m.checks[prepKey];
-        saveLocalState();
-        schedulePersistSession();
-        render();
-    },
-    'mentor-refresh'() {
-        if (!S.group) return toast('Сначала укажи группу');
-        toast('Обновляю предметы группы…');
-        render();
-        loadBaseSchedule(S.group);
-        loadGroupSubjects(S.group);
-        loadSchedule(S.group, 'study', TODAY_ISO);
-    },
-    'mentor-subject-task'(v) {
-        const s = mentorSubjectByKey(v);
-        if (!s) return;
-        const title = `Подготовиться: ${s.name}`;
-        if (S.tasks.some(k => !k.done && k.t === title)) return toast('Задача по этому предмету уже есть');
-        const dueIso = s.next ? s.next.iso : isoOfDate(new Date());
-        const dueTime = s.next ? fmt(Math.max(0, mins(s.next.s) - 30)) : '23:59';
-        S.tasks.push({
-            id: Date.now(),
-            t: title,
-            c: s.name,
-            d: 2,
-            dlIso: dueIso,
-            dlTime: dueTime,
-            n: 0,
-            lastFeedback: '',
-            done: false
-        });
-        saveLocalState();
-        schedulePersistSession();
-        render();
-        toast(`Задача добавлена: до ${mentorDayLabel(dueIso).toLowerCase()}, ${dueTime}`);
-    },
-    'mentor-subject-plan'(v) {
-        const s = mentorSubjectByKey(v);
-        if (!s) return;
-        const slot = mentorNextSlot(30);
-        if (!slot) return toast('Свободного окна на 30 минут не нашлось');
-        const dup = S.ev.find(e => e && e.k === 'own' && e.src === 'mentor-subject' && e.subjectKey === s.key && e.dateIso === slot.iso);
-        if (dup) return toast('Подготовка по этому предмету уже запланирована на этот день');
-        const ev = E(slot.wd, slot.start, slot.end, `Подготовка: ${s.name}`, '', 'own', 0, slot.iso);
-        ev.src = 'mentor-subject';
-        ev.subjectKey = s.key;
-        S.ev.push(ev);
-        saveLocalState();
-        schedulePersistSession();
-        render();
-        toast(`${slot.label} ${slot.start}–${slot.end}: подготовка по «${s.name}»`);
-    },
-    'mentor-ask-subject'(v) {
-        const s = mentorSubjectByKey(v);
-        if (!s) return;
-        const m = mentorEnsureState();
-        m.subject = s.key;
-        saveLocalState();
-        askMentor(`Что по предмету «${s.name}»?`, { scroll: true });
     },
     'ai-help'() {
         S.aiHelpOpen = !S.aiHelpOpen;
@@ -6611,11 +6285,6 @@ document.addEventListener('input', e => {
             const len = freshInput.value.length;
             freshInput.setSelectionRange(len, len);
         }
-    } else if (e.target.id === 'mentor-search') {
-        const m = mentorEnsureState();
-        m.search = e.target.value || '';
-        const box = document.getElementById('mentor-search-results');
-        if (box) box.innerHTML = renderMentorSearchResults();
     } else if (e.target.id === 'teacher-input') {
         S.teacherInput = e.target.value;
         S.selectedTeacher = e.target.value;
